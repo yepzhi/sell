@@ -1,0 +1,33 @@
+name = "yepzhi-sell"
+main = "worker/index.js"
+compatibility_date = "2026-12-01"
+
+[observability]
+enabled = false
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "sell-db"
+database_id = "1c52a987-2839-4a39-8c99-1b3d7bde24a1"
+migrations_dir = "migrations"
+
+# Rutas de producción en yepzhi.com/sell:
+[[routes]]
+pattern = "yepzhi.com/sell"
+zone_name = "yepzhi.com"
+
+[[routes]]
+pattern = "yepzhi.com/sell/*"
+zone_name = "yepzhi.com"
+
+# SEGURIDAD: Nunca escribas secretos en este archivo.
+# Configúralos en Cloudflare con:
+#   npx wrangler secret put ADMIN_PIN
+#   npx wrangler secret put ENGINE_TOKEN
+#   npx wrangler secret put YZAI_API_KEY
+#   npx wrangler secret put GEMINI_API_KEY

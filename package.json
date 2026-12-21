@@ -1,0 +1,16 @@
+{
+  "name": "yepzhi-sell",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Sellbird-inspired autonomous B2B/EdTech outreach engine for JóvenesSTEM & stemOS at yepzhi.com/sell",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:migrate:local": "wrangler d1 migrations apply sell-db --local",
+    "db:migrate:remote": "wrangler d1 migrations apply sell-db --remote",
+    "test": "node --check worker/index.js && python3 -m py_compile engine/sellbird_engine.py"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

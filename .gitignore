@@ -1,0 +1,10 @@
+node_modules/
+.wrangler/
+.dev.vars
+.env
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+engine/state_local.json
+engine/logs/
