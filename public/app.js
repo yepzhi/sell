@@ -422,6 +422,39 @@
   $("#btn-close-settings").addEventListener("click", () => $("#settings-dialog").close());
   $("#btn-go-approvals").addEventListener("click", () => { switchView("outbound"); switchSubtab("approvals"); });
 
+  $("#btn-run-cycle-now").addEventListener("click", async () => {
+    const btn = $("#btn-run-cycle-now");
+    btn.disabled = true;
+    const orig = btn.textContent;
+    btn.textContent = "Ejecutando ciclo…";
+    try {
+      toast("1/3 Buscando escuelas en Hermosillo ($0 OpenStreetMap)…");
+      await api("/discover", {
+        method: "POST",
+        body: JSON.stringify({ campaign_id: "camp-jovenesstem-mx", city: "Hermosillo", org_type: "school", limit: 6 })
+      });
+      const list = await api("/prospects");
+      const candidates = (list.prospects || []).filter(p => p.stage === "discovered" || p.stage === "profiled").slice(0, 3);
+      let drafted = 0;
+      for (const p of candidates) {
+        if (p.stage === "discovered" && p.website) {
+          toast(`2/3 Leyendo web de ${p.org_name}…`);
+          await api(`/prospects/${p.id}/profile`, { method: "POST" }).catch(() => {});
+        }
+        toast(`3/3 Redactando correo para ${p.org_name}…`);
+        await api(`/prospects/${p.id}/draft`, { method: "POST" });
+        drafted++;
+      }
+      toast(`Ciclo completo: ${drafted} borradores listos para tu OK.`);
+      await loadToday();
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = orig;
+    }
+  });
+
   $("#btn-toggle-engine").addEventListener("click", async () => {
     const currentlyOn = $("#btn-toggle-engine").dataset.enabled === "true";
     try {
