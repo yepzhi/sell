@@ -1088,7 +1088,7 @@ export default {
     // Static Assets under /sell/*
     // -----------------------------------------------------------------------
     if (env && env.ASSETS) {
-      const assetPath = stripped === "/" || stripped === "" ? "/index.html" : stripped;
+      const assetPath = stripped === "/" || stripped === "" ? "/" : stripped;
       const assetUrl = new URL(assetPath, url.origin);
       const assetRes = await env.ASSETS.fetch(new Request(assetUrl.toString(), request));
       if (assetRes.status !== 404) {
@@ -1099,7 +1099,7 @@ export default {
         return new Response(assetRes.body, { status: assetRes.status, statusText: assetRes.statusText, headers });
       }
       // SPA fallback
-      const fallbackUrl = new URL("/index.html", url.origin);
+      const fallbackUrl = new URL("/", url.origin);
       return env.ASSETS.fetch(new Request(fallbackUrl.toString(), request));
     }
 
