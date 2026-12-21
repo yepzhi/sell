@@ -7,8 +7,8 @@
 
 const BASE_PATH = "/sell";
 const AUTH_WINDOW_MS = 10 * 60 * 1000;
+const AUTH_LOCK_MS = 15 * 60 * 1000;
 const AUTH_MAX_FAILURES = 5;
-const AUTH_RATE_LIMIT = new Map();
 
 const PUBLIC_ORIGIN_ALLOWLIST = new Set([
   "https://yepzhi.com",
@@ -69,7 +69,7 @@ function timingSafeEqual(a, b) {
 }
 
 function getPinSecret(env) {
-  return (env && env.ADMIN_PIN && String(env.ADMIN_PIN).trim()) || "2026";
+  return (env && env.ADMIN_PIN && String(env.ADMIN_PIN).trim()) || "";
 }
 
 function getEngineSecret(env) {
@@ -77,9 +77,11 @@ function getEngineSecret(env) {
 }
 
 async function issueSessionToken(env) {
+  const secret = getPinSecret(env);
+  if (!secret) throw new Error("ADMIN_PIN secret not configured");
   const exp = Date.now() + 7 * 24 * 60 * 60 * 1000;
   const payload = `sell:${exp}`;
-  const sig = await hmacSign(getPinSecret(env), payload);
+  const sig = await hmacSign(secret, payload);
   return `${payload}:${sig}`;
 }
 
@@ -90,6 +92,9 @@ async function verifyAuth(request, env) {
     return { ok: true, role: "engine" };
   }
 
+  const secret = getPinSecret(env);
+  if (!secret) return { ok: false };
+
   const auth = request.headers.get("Authorization") || "";
   const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
   if (!token) return { ok: false };
@@ -99,28 +104,73 @@ async function verifyAuth(request, env) {
   const exp = Number(parts[1]);
   if (!Number.isFinite(exp) || Date.now() > exp) return { ok: false };
 
-  const expectedSig = await hmacSign(getPinSecret(env), `${parts[0]}:${parts[1]}`);
+  const expectedSig = await hmacSign(secret, `${parts[0]}:${parts[1]}`);
   if (!timingSafeEqual(parts[2], expectedSig)) return { ok: false };
   return { ok: true, role: "admin" };
 }
 
-function checkRateLimit(ip) {
+async function checkRateLimitD1(db, key) {
   const now = Date.now();
-  const entry = AUTH_RATE_LIMIT.get(ip);
-  if (!entry || now - entry.start > AUTH_WINDOW_MS) return { blocked: false };
-  if (entry.count >= AUTH_MAX_FAILURES) {
-    return { blocked: true, retryAfter: Math.max(1, Math.ceil((entry.start + AUTH_WINDOW_MS - now) / 1000)) };
+  const row = await db.prepare("SELECT failures, window_start, locked_until FROM auth_rate_limits WHERE key = ?").bind(key).first();
+  if (!row) return { blocked: false };
+  if (row.locked_until && now < row.locked_until) {
+    return { blocked: true, retryAfter: Math.max(1, Math.ceil((row.locked_until - now) / 1000)) };
+  }
+  if (now - row.window_start > AUTH_WINDOW_MS) {
+    await db.prepare("DELETE FROM auth_rate_limits WHERE key = ?").bind(key).run();
+    return { blocked: false };
+  }
+  if (row.failures >= AUTH_MAX_FAILURES) {
+    return { blocked: true, retryAfter: Math.max(1, Math.ceil((row.window_start + AUTH_WINDOW_MS - now) / 1000)) };
   }
   return { blocked: false };
 }
 
-function recordFailure(ip) {
+async function recordFailureD1(db, key) {
   const now = Date.now();
-  const entry = AUTH_RATE_LIMIT.get(ip);
-  if (!entry || now - entry.start > AUTH_WINDOW_MS) {
-    AUTH_RATE_LIMIT.set(ip, { count: 1, start: now });
-  } else {
-    entry.count += 1;
+  const row = await db.prepare("SELECT failures, window_start FROM auth_rate_limits WHERE key = ?").bind(key).first();
+  if (!row || now - row.window_start > AUTH_WINDOW_MS) {
+    await db.prepare(
+      "INSERT INTO auth_rate_limits (key, failures, window_start, locked_until) VALUES (?, 1, ?, 0) ON CONFLICT(key) DO UPDATE SET failures = 1, window_start = excluded.window_start, locked_until = 0"
+    ).bind(key, now).run();
+    return 1;
+  }
+  const nextFailures = Number(row.failures) + 1;
+  const lockedUntil = nextFailures >= AUTH_MAX_FAILURES ? now + AUTH_LOCK_MS : 0;
+  await db.prepare("UPDATE auth_rate_limits SET failures = ?, locked_until = ? WHERE key = ?")
+    .bind(nextFailures, lockedUntil, key).run();
+  return nextFailures;
+}
+
+async function clearFailuresD1(db, key) {
+  await db.prepare("DELETE FROM auth_rate_limits WHERE key = ?").bind(key).run();
+}
+
+async function auditLog(db, eventType, actor, ip, detail = "") {
+  try {
+    await db.prepare(
+      "INSERT INTO security_audit_logs (event_type, actor, ip, detail) VALUES (?, ?, ?, ?)"
+    ).bind(eventType, actor, String(ip || "").slice(0, 64), String(detail || "").slice(0, 300)).run();
+  } catch {
+    // Never break request flow if audit insert fails
+  }
+}
+
+function isSafeExternalUrl(raw) {
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== "http:" && u.protocol !== "https:") return false;
+    const h = u.hostname.toLowerCase();
+    if (
+      h === "localhost" || h === "0.0.0.0" || h === "::1" || h.endsWith(".local") || h.endsWith(".internal") ||
+      /^127\./.test(h) || /^10\./.test(h) || /^192\.168\./.test(h) || /^169\.254\./.test(h) ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(h)
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -196,6 +246,9 @@ async function profileWebsite(rawUrl) {
   let base = String(rawUrl || "").trim();
   if (!base) return { ok: false, reason: "Sin sitio web registrado", signals: [], emails: [], summary: "" };
   if (!/^https?:\/\//i.test(base)) base = `https://${base}`;
+  if (!isSafeExternalUrl(base)) {
+    return { ok: false, reason: "URL bloqueada por política SSRF (solo dominios públicos http/https)", signals: [], emails: [], summary: "" };
+  }
   let origin;
   try {
     origin = new URL(base).origin;
@@ -519,21 +572,29 @@ export default {
         }
       }
 
-      // Login with PIN
+      // Login with PIN (fail-closed + persistent D1 rate limit + audit log)
       if (stripped === "/api/auth/login" && request.method === "POST") {
         const ip = request.headers.get("CF-Connecting-IP") || "local";
-        const rl = checkRateLimit(ip);
+        const expectedPin = getPinSecret(env);
+        if (!expectedPin) {
+          return json({ ok: false, error: "ADMIN_PIN no configurado en el servidor." }, 503, request);
+        }
+        const rlKey = `login:${ip}`;
+        const rl = await checkRateLimitD1(db, rlKey);
         if (rl.blocked) {
-          return json({ ok: false, error: `Demasiados intentos. Espera ${rl.retryAfter}s.` }, 429, request);
+          await auditLog(db, "login_locked", "anonymous", ip, `Rate limit activo (${rl.retryAfter}s)`);
+          return json({ ok: false, error: `Demasiados intentos. Espera ${rl.retryAfter}s.` }, 429, request, { "Retry-After": String(rl.retryAfter) });
         }
         try {
           const body = await request.json();
           const pin = String(body.pin || "").trim();
-          if (!timingSafeEqual(pin, getPinSecret(env))) {
-            recordFailure(ip);
+          if (!timingSafeEqual(pin, expectedPin)) {
+            const count = await recordFailureD1(db, rlKey);
+            await auditLog(db, "login_fail", "anonymous", ip, `Intento fallido #${count}`);
             return json({ ok: false, error: "PIN incorrecto." }, 401, request);
           }
-          AUTH_RATE_LIMIT.delete(ip);
+          await clearFailuresD1(db, rlKey);
+          await auditLog(db, "login_ok", "admin", ip, "Inicio de sesión exitoso");
           const token = await issueSessionToken(env);
           return json({ ok: true, token }, 200, request);
         } catch {
@@ -841,6 +902,7 @@ export default {
                 status = 'approved', approved_at = datetime('now'), updated_at = datetime('now')
             WHERE id = ?
           `).bind(toEmail, b.subject ?? null, b.body ?? null, oid).run();
+          await auditLog(db, "outbox_approve", auth.role, request.headers.get("CF-Connecting-IP"), `Aprobado ${oid} -> ${toEmail}`);
           return json({ ok: true, status: "approved" }, 200, request);
         }
 
