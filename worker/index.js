@@ -292,7 +292,12 @@ async function generateColdEmail({ prospect, campaign, settings, env }) {
   })();
 
   const isStemos = campaign.product === "stemos";
-  const productLabel = isStemos ? "stemOS (stemos.org)" : "JóvenesSTEM (jovenesstem.com)";
+  const isLot = campaign.product === "lot";
+  const productLabel = isStemos
+    ? "stemOS (stemos.org)"
+    : isLot
+      ? "LOT (yepzhi.com/lot)"
+      : "JóvenesSTEM (jovenesstem.com)";
   const prompt = [
     `Eres un especialista en alianzas educativas B2B redactando un correo en frío breve, humano y sin relleno comercial.`,
     `Remitente: ${settings.sender_name || "Alberto Yépiz"}, Fundador de JóvenesSTEM y stemOS.`,
@@ -399,6 +404,15 @@ async function generateColdEmail({ prospect, campaign, settings, env }) {
   const signalLine = signals.length
     ? `Estuve revisando el sitio de ${prospect.org_name} y noté su enfoque en ${signals[0].toLowerCase()}.`
     : `Estuve revisando el perfil académico de ${prospect.org_name} en ${prospect.city || "México"}.`;
+
+  if (isLot) {
+    return {
+      subject: `Tu catálogo/tienda gratis con botón directo a WhatsApp para ${prospect.org_name}`,
+      body: `${greeting}\n\n${signalLine}\n\nSoy Alberto Yépiz, creador de LOT (yepzhi.com/lot), un marketplace de clasificados y mini-tiendas locales en Hermosillo sin comisiones ni registro complicado. Puedes subir hasta 5 fotos HD por anuncio, compartir tu enlace de tienda en Instagram/WhatsApp y recibir clientes directo a tu número.\n\n${campaign.cta}\n\nSaludos,\nAlberto Yépiz\nyepzhi.com/lot`,
+      rationale: `Plantilla personalizada ($0, yzai offline). Señales: ${signals.join(", ") || "ICP LOT"}`,
+      provider: "template-local"
+    };
+  }
 
   if (isStemos) {
     return {

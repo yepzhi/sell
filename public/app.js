@@ -164,7 +164,7 @@
             <div>
               <h4 class="item-title">${esc(item.org_name || "Prospecto")} ${item.city ? `· ${esc(item.city)}` : ""}</h4>
               <div class="tag-row">
-                <span class="tag ${esc(item.product || "jovenesstem")}">${item.product === "stemos" ? "stemOS" : "JóvenesSTEM"}</span>
+                <span class="tag ${esc(item.product || "jovenesstem")}">${item.product === "stemos" ? "stemOS" : item.product === "lot" ? "LOT" : "JóvenesSTEM"}</span>
                 <span class="tag ${esc(item.email_status || "guess")}">Correo: ${esc(item.email_status || "guess")}</span>
                 <span class="tag">IA: ${esc(item.ai_provider || "yzai")}</span>
               </div>
@@ -253,7 +253,7 @@
     if (list) {
       list.innerHTML = state.campaigns.map(c => `
         <article class="item-card">
-          <span class="tag ${esc(c.product)}">${c.product === "stemos" ? "stemOS" : "JóvenesSTEM"}</span>
+          <span class="tag ${esc(c.product)}">${c.product === "stemos" ? "stemOS" : c.product === "lot" ? "LOT" : "JóvenesSTEM"}</span>
           <h4 class="item-title" style="margin-top:8px;">${esc(c.name)}</h4>
           <p class="muted small">${esc(c.target_icp)}</p>
           <div class="tag-row">
