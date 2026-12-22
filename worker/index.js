@@ -328,7 +328,8 @@ async function generateColdEmail({ prospect, campaign, settings, env, channel = 
     isSocial
       ? `- Formato MENSAJE CORTO para ${channel === "whatsapp" ? "WhatsApp" : channel === "instagram" ? "DM de Instagram" : "Messenger de Facebook"}: máximo 3 líneas (máx. 55 palabras), natural, cero formalidad de correo.`
       : `- Máximo 120 palabras en el cuerpo.`,
-    `- Menciona 1 detalle real de la institución o señal detectada.`,
+    `- Incluye enlaces completos con https:// (sitio del producto y https://calendly.com/yepzhi/30min para agendar).`,
+    `- Menciona 1 detalle real de la institución o señal detectada (nunca menciones metadatos como "operador: sep").`,
     `- Sin signos de exclamación excesivos ni palabras spam ("revolucionario", "oferta imperdible").`,
     `- Responde SOLO JSON válido con las llaves: {"subject": "...", "body": "...", "rationale": "..."}`
   ].join("\n");
@@ -417,23 +418,25 @@ async function generateColdEmail({ prospect, campaign, settings, env, channel = 
 
   // 3. Deterministic personalized fallback ($0, works even when Mini PC is off)
   const greeting = prospect.contact_name ? `Hola ${prospect.contact_name},` : `Hola equipo de ${prospect.org_name},`;
-  const signalLine = signals.length
-    ? `Estuve revisando el sitio de ${prospect.org_name} y noté su enfoque en ${signals[0].toLowerCase()}.`
-    : `Estuve revisando el perfil académico de ${prospect.org_name} en ${prospect.city || "México"}.`;
+  const meaningfulSignals = signals.filter(s => !/^(operador:|col\.|ubicado en|hallado en|tiene sitio web|school$|university$|college$|events$)/i.test(String(s).trim()));
+  const signalLine = meaningfulSignals.length
+    ? `Estuve revisando ${prospect.org_name} y me llamó la atención su perfil (${meaningfulSignals[0]}).`
+    : `Estuve revisando el perfil de ${prospect.org_name} en ${prospect.city || "México"}.`;
+  const calendlyUrl = "https://calendly.com/yepzhi/30min";
 
   if (isSocial) {
     const first = prospect.contact_name ? `Hola ${prospect.contact_name}` : `¡Hola equipo de ${prospect.org_name}!`;
     const shortMsg = isBose
-      ? `${first} Soy Alberto Yépiz de Bose Hi-Def Parties (@hidefparties · yepzhi.com/bose). Rentamos audio profesional BOSE® en Hermosillo (desde $1,500, promo 5 hrs $2,000, sin anticipo y con Audio Expert). ¿Te late tenernos como proveedor aliado para tus eventos? Te mando videos reales en 1 min.`
+      ? `${first} Soy Alberto Yépiz de Bose Hi-Def Parties (@hidefparties · https://yepzhi.com/bose). Rentamos audio profesional BOSE® en Hermosillo (desde $1,500, promo 5 hrs $2,000, sin anticipo y con Audio Expert). ¿Te late tenernos como proveedor aliado para tus eventos? Te mando videos reales en 1 min.`
       : isLot
-        ? `${first} Soy Alberto, creador de LOT (yepzhi.com/lot). Es un catálogo/tienda local gratis sin comisiones con botón directo a tu WhatsApp y hasta 5 fotos HD. Si me pasas 2 anuncios te los subo hoy gratis para que pruebes tu enlace.`
+        ? `${first} Soy Alberto, creador de LOT (https://yepzhi.com/lot). Es un catálogo/tienda local gratis sin comisiones con botón directo a tu WhatsApp y hasta 5 fotos HD. Si me pasas 2 anuncios te los subo hoy gratis para que pruebes tu enlace.`
         : isStemos
-          ? `${first} Soy Alberto Yépiz de stemOS (stemos.org). Ayudamos a universidades e industria a elevar el inglés técnico STEM con Pre/Post-Test y métricas en vivo. ¿Te comparto una demo de 2 minutos?`
-          : `${first} Soy Alberto Yépiz de JóvenesSTEM (jovenesstem.com). Ofrecemos una plataforma STEM bilingüe 100% gratis para escuelas (234 módulos + tutor IA). ¿Te comparto un acceso rápido para que la conozcas?`;
+          ? `${first} Soy Alberto Yépiz de stemOS (https://stemos.org). Ayudamos a universidades e industria a elevar el inglés técnico STEM con Pre/Post-Test y métricas en vivo. Agenda 15 min aquí: ${calendlyUrl}`
+          : `${first} Soy Alberto Yépiz de JóvenesSTEM (https://jovenesstem.com). Ofrecemos una plataforma STEM bilingüe 100% gratis para escuelas (234 módulos + tutor IA). Agenda 15 min aquí: ${calendlyUrl}`;
     return {
       subject: `DM ${channel.toUpperCase()} — ${prospect.org_name}`,
       body: shortMsg,
-      rationale: `Mensaje corto para ${channel} ($0). Señales: ${signals.join(", ") || "Perfil social / local"}`,
+      rationale: `Mensaje corto para ${channel} ($0). Señales: ${meaningfulSignals.join(", ") || "Perfil social / local"}`,
       provider: "template-social"
     };
   }
@@ -441,8 +444,8 @@ async function generateColdEmail({ prospect, campaign, settings, env, channel = 
   if (isBose) {
     return {
       subject: `Alianza de audio profesional BOSE® sin anticipo para eventos en ${prospect.org_name}`,
-      body: `${greeting}\n\n${signalLine}\n\nSoy Alberto Yépiz, de Bose Hi-Def Parties (yepzhi.com/bose · @hidefparties). Ofrecemos audio profesional BOSE® en Hermosillo para eventos de hasta 100 personas: 4x Bose S1 Pro + Subwoofer F1, micrófonos inalámbricos, karaoke con pantalla de 32", luces LED RGB y Audio Expert incluido toda la fiesta. Tarifas desde $1,500 MXN (promo 5 hrs $2,000), sin anticipo.\n\n${campaign.cta}\n\nSaludos,\nAlberto Yépiz\nyepzhi.com/bose · @hidefparties`,
-      rationale: `Plantilla personalizada ($0, yzai offline). Señales: ${signals.join(", ") || "ICP Bose Hi-Def Parties"}`,
+      body: `${greeting}\n\n${signalLine}\n\nSoy Alberto Yépiz, de Bose Hi-Def Parties (https://yepzhi.com/bose · @hidefparties). Ofrecemos audio profesional BOSE® en Hermosillo para eventos de hasta 100 personas: 4x Bose S1 Pro + Subwoofer F1, micrófonos inalámbricos, karaoke con pantalla de 32", luces LED RGB y Audio Expert incluido toda la fiesta. Tarifas desde $1,500 MXN (promo 5 hrs $2,000), sin anticipo.\n\n${campaign.cta}\n\nAgenda una llamada rápida aquí: ${calendlyUrl}\n\nSaludos,\nAlberto Yépiz\nhttps://yepzhi.com/bose · @hidefparties`,
+      rationale: `Plantilla personalizada ($0, yzai offline). Señales: ${meaningfulSignals.join(", ") || "ICP Bose Hi-Def Parties"}`,
       provider: "template-local"
     };
   }
@@ -450,8 +453,8 @@ async function generateColdEmail({ prospect, campaign, settings, env, channel = 
   if (isLot) {
     return {
       subject: `Tu catálogo/tienda gratis con botón directo a WhatsApp para ${prospect.org_name}`,
-      body: `${greeting}\n\n${signalLine}\n\nSoy Alberto Yépiz, creador de LOT (yepzhi.com/lot), un marketplace de clasificados y mini-tiendas locales en Hermosillo sin comisiones ni registro complicado. Puedes subir hasta 5 fotos HD por anuncio, compartir tu enlace de tienda en Instagram/WhatsApp y recibir clientes directo a tu número.\n\n${campaign.cta}\n\nSaludos,\nAlberto Yépiz\nyepzhi.com/lot`,
-      rationale: `Plantilla personalizada ($0, yzai offline). Señales: ${signals.join(", ") || "ICP LOT"}`,
+      body: `${greeting}\n\n${signalLine}\n\nSoy Alberto Yépiz, creador de LOT (https://yepzhi.com/lot), un marketplace de clasificados y mini-tiendas locales en Hermosillo sin comisiones ni registro complicado. Puedes subir hasta 5 fotos HD por anuncio, compartir tu enlace de tienda en Instagram/WhatsApp y recibir clientes directo a tu número.\n\n${campaign.cta}\n\nAgenda 15 min aquí: ${calendlyUrl}\n\nSaludos,\nAlberto Yépiz\nhttps://yepzhi.com/lot`,
+      rationale: `Plantilla personalizada ($0, yzai offline). Señales: ${meaningfulSignals.join(", ") || "ICP LOT"}`,
       provider: "template-local"
     };
   }
@@ -459,16 +462,16 @@ async function generateColdEmail({ prospect, campaign, settings, env, channel = 
   if (isStemos) {
     return {
       subject: `Inglés técnico STEM y métricas Pre/Post-Test para ${prospect.org_name}`,
-      body: `${greeting}\n\n${signalLine}\n\nSoy Alberto Yépiz, fundador de stemOS (stemos.org). Ayudamos a universidades tecnológicas e industria a fortalecer el inglés técnico STEM (electrónica, semiconductores, manufactura e IA) con Placement Test inicial, Post-Test de ganancia real (A1→B1) y tablero de KPIs en vivo para docentes.\n\n${campaign.cta}\n\nSaludos,\nAlberto Yépiz\nstemos.org · jovenesstem.com`,
-      rationale: `Plantilla personalizada ($0, yzai offline). Señales: ${signals.join(", ") || "ICP stemOS"}`,
+      body: `${greeting}\n\n${signalLine}\n\nSoy Alberto Yépiz, fundador de stemOS (https://stemos.org). Ayudamos a universidades tecnológicas e industria a fortalecer el inglés técnico STEM (electrónica, semiconductores, manufactura e IA) con Placement Test inicial, Post-Test de ganancia real (A1→B1) y tablero de KPIs en vivo para docentes.\n\n${campaign.cta}\n\nAgenda directamente una demo de 15 minutos aquí:\n${calendlyUrl}\n\nSaludos,\nAlberto Yépiz\nhttps://stemos.org · https://jovenesstem.com`,
+      rationale: `Plantilla personalizada ($0, yzai offline). Señales: ${meaningfulSignals.join(", ") || "ICP stemOS"}`,
       provider: "template-local"
     };
   }
 
   return {
     subject: `Piloto STEM gratuito con tutor IA para ${prospect.org_name}`,
-    body: `${greeting}\n\n${signalLine}\n\nSoy Alberto Yépiz, fundador de JóvenesSTEM (jovenesstem.com). Ofrecemos una plataforma STEM bilingüe 100% gratuita para escuelas públicas (y accesible para colegios privados) con 234 módulos alineados a NGSS/CSTA/EC0049, tutor socrático con IA, tablero docente en vivo y constancias verificables.\n\n${campaign.cta}\n\nSaludos,\nAlberto Yépiz\njovenesstem.com · stemos.org`,
-    rationale: `Plantilla personalizada ($0, yzai offline). Señales: ${signals.join(", ") || "ICP JóvenesSTEM"}`,
+    body: `${greeting}\n\n${signalLine}\n\nSoy Alberto Yépiz, fundador de JóvenesSTEM (https://jovenesstem.com). Ofrecemos una plataforma STEM bilingüe 100% gratuita para escuelas públicas (y accesible para colegios privados) con 234 módulos alineados a NGSS/CSTA/EC0049, tutor socrático con IA, tablero docente en vivo y constancias verificables.\n\n${campaign.cta}\n\nAgenda directamente una demo de 15 minutos aquí:\n${calendlyUrl}\n\nO si prefieres llenar la solicitud institucional:\nhttps://jovenesstem.com/#contacto-institucional\n\nSaludos,\nAlberto Yépiz\nhttps://jovenesstem.com · https://stemos.org`,
+    rationale: `Plantilla personalizada ($0, yzai offline). Señales: ${meaningfulSignals.join(", ") || "ICP JóvenesSTEM"}`,
     provider: "template-local"
   };
 }
@@ -498,7 +501,7 @@ function buildReplyDraft(classification, fromName) {
   if (classification === "opt_out") return "";
   if (classification === "ooo") return "";
   if (classification === "interested") {
-    return `${greet}\n\n¡Muchas gracias por responder! Con gusto te muestro en 15 minutos cómo funciona el piloto y el tablero docente en vivo.\n\n¿Te funciona mejor mañana a las 10:00 a.m. o el jueves a las 4:00 p.m. (hora de Hermosillo/CDMX)?\n\nSaludos,\nAlberto Yépiz`;
+    return `${greet}\n\n¡Muchas gracias por responder! Con gusto te muestro en 15 minutos cómo funciona el piloto y el tablero docente en vivo.\n\nPuedes elegir el horario que mejor te quede aquí:\nhttps://calendly.com/yepzhi/30min\n\nSaludos,\nAlberto Yépiz`;
   }
   if (classification === "objection") {
     return `${greet}\n\nEntiendo perfectamente el tema de tiempos y presupuesto. Precisamente por eso el piloto de JóvenesSTEM es 100% gratuito para escuelas públicas y sin compromiso de instalación (corre directo en navegador/celular).\n\nSi gustas, te comparto un acceso demo de 2 minutos para que lo revises cuando tengas espacio el próximo semestre.\n\nSaludos,\nAlberto Yépiz`;
@@ -714,6 +717,31 @@ async function discoverFromSocialWeb({ city = "Hermosillo", network = "instagram
 }
 
 // ---------------------------------------------------------------------------
+// Real DNS MX Verification ($0 via Cloudflare DoH)
+// ---------------------------------------------------------------------------
+async function hasMxRecord(domain) {
+  const clean = String(domain || "").trim().toLowerCase().replace(/^www\./, "");
+  if (!clean || !clean.includes(".")) return false;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4000);
+  try {
+    const res = await fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(clean)}&type=MX`, {
+      signal: controller.signal,
+      headers: { Accept: "application/dns-json" }
+    });
+    if (!res.ok) return false;
+    const data = await res.json();
+    return Array.isArray(data.Answer) && data.Answer.length > 0;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const GENERIC_OSM_NAMES = /^(escuela preparatoria|edificio de preparatoria|preparatoria|escuela|universidad|sal[oó]n de eventos|jard[ií]n de eventos|sal[oó]n|edificio)$/i;
+
+// ---------------------------------------------------------------------------
 // Fast Reliable OSM Discovery: Nominatim + Photon ($0, works from Cloudflare)
 // ---------------------------------------------------------------------------
 function normalizeSocialUrl(val, network) {
@@ -763,7 +791,7 @@ async function discoverFromNominatim({ city, queries, orgType, limit = 10, push 
       let addedHere = 0;
       for (const r of Array.isArray(rows) ? rows : []) {
         const name = String(r.name || (r.display_name || "").split(",")[0] || "").trim();
-        if (!name || name.length < 3) continue;
+        if (!name || name.length < 4 || GENERIC_OSM_NAMES.test(name)) continue;
         const norm = name.toLowerCase();
         if (seen.has(norm)) continue;
         seen.add(norm);
@@ -833,7 +861,7 @@ async function discoverFromPhoton({ city, query, orgType, limit = 10, push }) {
     for (const f of data?.features || []) {
       const p = f.properties || {};
       const name = String(p.name || "").trim();
-      if (!name || name.length < 3) continue;
+      if (!name || name.length < 4 || GENERIC_OSM_NAMES.test(name)) continue;
       const norm = name.toLowerCase();
       if (seen.has(norm)) continue;
       seen.add(norm);
@@ -1119,6 +1147,10 @@ export default {
             if (extra.length) sourceUsed = found.length === extra.length ? "photon" : "nominatim+photon";
           }
 
+          found.sort((a, b) => {
+            const score = x => (x.contact_email ? 4 : 0) + (x.website ? 2 : 0) + (x.phone ? 1 : 0);
+            return score(b) - score(a);
+          });
           let added = 0;
           let skipped = 0;
           for (const item of found) {
@@ -1225,6 +1257,10 @@ export default {
             push(`Enlaces rápidos de búsqueda ${network.toUpperCase()} preparados para ${items.length} negocios`, "info");
           }
 
+          found.sort((a, b) => {
+            const score = x => (x.contact_email ? 4 : 0) + (x.website ? 2 : 0) + (x.phone ? 1 : 0);
+            return score(b) - score(a);
+          });
           let added = 0;
           let skipped = 0;
           for (const item of items) {
@@ -1281,10 +1317,17 @@ export default {
 
         const tProf0 = Date.now();
         const result = await profileWebsite(prospect.website);
-        const foundEmail = prospect.contact_email || (result.emails[0] || (result.domain ? `contacto@${result.domain}` : ""));
-        const emailStatus = prospect.contact_email
-          ? prospect.email_status
-          : (result.emails[0] ? "verified" : (result.domain ? "guess" : "invalid"));
+        const extractedEmail = result.emails && result.emails[0] ? result.emails[0] : "";
+        const foundEmail = prospect.contact_email || extractedEmail || (result.domain ? `contacto@${result.domain}` : "");
+        const checkDomain = foundEmail.includes("@") ? foundEmail.split("@")[1] : "";
+        const mxOk = checkDomain ? await hasMxRecord(checkDomain) : false;
+        const emailStatus = !foundEmail
+          ? "invalid"
+          : !mxOk
+            ? "invalid"
+            : (prospect.contact_email || extractedEmail)
+              ? "verified"
+              : "risky";
         const why = result.signals.length
           ? `Señales web: ${result.signals.join(" · ")}`
           : (result.ok ? "Sitio verificado sin señales específicas aún." : `Observación: ${result.reason}`);
@@ -1304,14 +1347,15 @@ export default {
 
         await db.prepare(
           "INSERT INTO cycle_logs (decision, summary, actions_count, ai_provider) VALUES ('profile', ?, 1, 'http-free')"
-        ).bind(`Perfilado ${prospect.org_name}: ${result.signals.length} señales, correo ${emailStatus}.`).run();
+        ).bind(`Perfilado ${prospect.org_name}: ${result.signals.length} señales, correo ${emailStatus} (MX=${mxOk ? "OK" : "NO"}).`).run();
 
         return json({
           ok: true,
           profile: result,
           contact_email: foundEmail,
           email_status: emailStatus,
-          trace: [{ t: `+${Date.now() - tProf0}ms`, level: result.ok ? "ok" : "warn", msg: `Web ${prospect.org_name}: ${result.signals.length} señales, email=${emailStatus}` }]
+          mx_valid: mxOk,
+          trace: [{ t: `+${Date.now() - tProf0}ms`, level: mxOk ? "ok" : "warn", msg: `Web ${prospect.org_name}: ${result.signals.length} señales, email=${foundEmail || "ninguno"} (${emailStatus}, MX=${mxOk ? "OK" : "NO"})` }]
         }, 200, request);
       }
 
@@ -1325,6 +1369,22 @@ export default {
 
         const campaign = await db.prepare("SELECT * FROM campaigns WHERE id = ?").bind(prospect.campaign_id).first();
         const settings = await getSettingsMap(db);
+        const tDraft0 = Date.now();
+        // Auto-profile website if email is missing before deciding channel
+        if (!prospect.contact_email && prospect.website) {
+          const prof = await profileWebsite(prospect.website);
+          const extracted = prof.emails && prof.emails[0] ? prof.emails[0] : "";
+          const candidateEmail = extracted || (prof.domain ? `contacto@${prof.domain}` : "");
+          const dom = candidateEmail.includes("@") ? candidateEmail.split("@")[1] : "";
+          const mxOk = dom ? await hasMxRecord(dom) : false;
+          if (candidateEmail && mxOk) {
+            prospect.contact_email = candidateEmail;
+            prospect.email_status = extracted ? "verified" : "risky";
+            await db.prepare("UPDATE prospects SET contact_email = ?, email_status = ?, signals_json = ?, updated_at = datetime('now') WHERE id = ?")
+              .bind(candidateEmail, prospect.email_status, JSON.stringify(prof.signals || []), pid).run();
+          }
+        }
+
         const channel = prospect.contact_email
           ? "email"
           : prospect.phone
@@ -1333,10 +1393,17 @@ export default {
               ? "instagram"
               : prospect.facebook_url
                 ? "facebook"
-                : "email";
-        const tDraft0 = Date.now();
+                : null;
+
+        if (!channel) {
+          return json({
+            ok: false,
+            error: `Sin correo real ni WhatsApp/IG para ${prospect.org_name}. Agrega un correo o sitio web primero.`
+          }, 422, request);
+        }
+
         const draft = await generateColdEmail({ prospect, campaign, settings, env, channel });
-        const targetDest = prospect.contact_email || prospect.phone || prospect.instagram_url || prospect.facebook_url || "pendiente@verificar.mx";
+        const targetDest = prospect.contact_email || prospect.phone || prospect.instagram_url || prospect.facebook_url;
 
         const oid = uid("mail");
         await db.prepare(`

@@ -18,9 +18,11 @@ Safety invariants (Anti-Runaway & Human-in-the-Loop):
 import argparse
 import datetime
 import email
+import html
 import imaplib
 import json
 import os
+import re
 import smtplib
 import sys
 import time
@@ -86,7 +88,16 @@ def send_approved_email_smtp(item: dict) -> None:
     msg["From"] = f"{from_name} <{user}>"
     msg["To"] = item["to_email"]
     msg["Subject"] = item["subject"]
-    msg.set_content(item["body"])
+    plain_body = str(item["body"] or "")
+    msg.set_content(plain_body)
+    escaped = html.escape(plain_body)
+    linked = re.sub(
+        r'(https?://[^\s<]+)',
+        lambda m: f'<a href="{m.group(1)}" style="color:#1d4ed8;text-decoration:underline;">{m.group(1)}</a>',
+        escaped,
+    )
+    html_body = f'<div style="font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Arial,sans-serif;font-size:14px;line-height:1.55;color:#0f172a;">{linked.replace(chr(10), "<br>")}</div>'
+    msg.add_alternative(html_body, subtype="html")
 
     with smtplib.SMTP(host, port, timeout=20) as server:
         server.starttls()

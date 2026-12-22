@@ -783,19 +783,28 @@
         }
 
         const list = await api(`/prospects?campaign_id=${encodeURIComponent(cid)}`);
-        const candidates = (list.prospects || []).filter(p => p.stage === "discovered" || p.stage === "profiled").slice(0, 3);
-        vlog(`Seleccionados ${candidates.length} prospecto(s) para perfilar y redactar`, "info");
+        const allReady = (list.prospects || []).filter(p => p.stage === "discovered" || p.stage === "profiled");
+        allReady.sort((a, b) => {
+          const s = p => (p.contact_email ? 4 : 0) + (p.website ? 2 : 0) + ((p.phone || p.instagram_url || p.facebook_url) ? 1 : 0);
+          return s(b) - s(a);
+        });
+        const candidates = allReady.slice(0, 3);
+        vlog(`Seleccionados ${candidates.length} prospecto(s) priorizando correo/web/redes reales`, "info");
         let drafted = 0;
         for (const p of candidates) {
           if (p.stage === "discovered" && p.website) {
             toast(`2/3 Leyendo web de ${p.org_name}…`);
-            vlog(`Leyendo web de ${p.org_name}…`, "info");
+            vlog(`Leyendo web + validando MX de ${p.org_name}…`, "info");
             await api(`/prospects/${p.id}/profile`, { method: "POST" }).catch(err => vlog(`Aviso web: ${err.message}`, "warn"));
           }
           toast(`3/3 Redactando mensaje para ${p.org_name}…`);
           vlog(`Redactando borrador para ${p.org_name}…`, "info");
-          await api(`/prospects/${p.id}/draft`, { method: "POST" });
-          drafted++;
+          try {
+            await api(`/prospects/${p.id}/draft`, { method: "POST" });
+            drafted++;
+          } catch (err) {
+            vlog(`Omitido ${p.org_name}: ${err.message}`, "warn");
+          }
         }
         vlog(`═══ Fin de corrida: ${discRes.found || 0} hallados (${discRes.added || 0} nuevos), ${drafted} borradores en Outbound → Por aprobar ═══`, "ok");
         toast(`Listo: ${discRes.found || 0} hallados (${discRes.added || 0} nuevos), ${drafted} borradores listos en Por aprobar.`);
