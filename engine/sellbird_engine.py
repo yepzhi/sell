@@ -117,10 +117,11 @@ def check_imap_replies(client: SellApiClient) -> int:
 
     processed = 0
     try:
-        with imaplib.IMAP4_SSL(imap_host, imap_port) as mail:
+        since_date = (datetime.date.today() - datetime.timedelta(days=7)).strftime("%d-%b-%Y")
+        with imaplib.IMAP4_SSL(imap_host, imap_port, timeout=20) as mail:
             mail.login(user, pwd)
             mail.select("INBOX")
-            status, messages = mail.search(None, '(UNSEEN SUBJECT "Re:")')
+            status, messages = mail.search(None, f'(UNSEEN SINCE {since_date} SUBJECT "Re:")')
             if status != "OK" or not messages or not messages[0]:
                 return 0
             msg_ids = messages[0].split()[-5:]  # bounded: max 5 per cycle
