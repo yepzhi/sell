@@ -293,14 +293,27 @@ async function generateColdEmail({ prospect, campaign, settings, env }) {
 
   const isStemos = campaign.product === "stemos";
   const isLot = campaign.product === "lot";
+  const isBose = campaign.product === "bose";
   const productLabel = isStemos
     ? "stemOS (stemos.org)"
     : isLot
       ? "LOT (yepzhi.com/lot)"
-      : "JóvenesSTEM (jovenesstem.com)";
+      : isBose
+        ? "Bose Hi-Def Parties (yepzhi.com/bose)"
+        : "JóvenesSTEM (jovenesstem.com)";
+  const roleLine = isBose
+    ? "Eres un especialista comercial de eventos y alianzas con salones/planners redactando un correo en frío breve, humano y sin relleno."
+    : isLot
+      ? "Eres un especialista comercial local redactando un correo en frío breve, cercano y práctico sin relleno comercial."
+      : "Eres un especialista en alianzas educativas B2B redactando un correo en frío breve, humano y sin relleno comercial.";
+  const senderRole = isBose
+    ? "Fundador de Bose Hi-Def Parties (@hidefparties)"
+    : isLot
+      ? "Creador de LOT (yepzhi.com/lot)"
+      : "Fundador de JóvenesSTEM y stemOS";
   const prompt = [
-    `Eres un especialista en alianzas educativas B2B redactando un correo en frío breve, humano y sin relleno comercial.`,
-    `Remitente: ${settings.sender_name || "Alberto Yépiz"}, Fundador de JóvenesSTEM y stemOS.`,
+    roleLine,
+    `Remitente: ${settings.sender_name || "Alberto Yépiz"}, ${senderRole}.`,
     `Producto: ${productLabel}`,
     `Propuesta de valor: ${campaign.value_prop}`,
     `CTA: ${campaign.cta}`,
@@ -405,6 +418,15 @@ async function generateColdEmail({ prospect, campaign, settings, env }) {
     ? `Estuve revisando el sitio de ${prospect.org_name} y noté su enfoque en ${signals[0].toLowerCase()}.`
     : `Estuve revisando el perfil académico de ${prospect.org_name} en ${prospect.city || "México"}.`;
 
+  if (isBose) {
+    return {
+      subject: `Alianza de audio profesional BOSE® sin anticipo para eventos en ${prospect.org_name}`,
+      body: `${greeting}\n\n${signalLine}\n\nSoy Alberto Yépiz, de Bose Hi-Def Parties (yepzhi.com/bose · @hidefparties). Ofrecemos audio profesional BOSE® en Hermosillo para eventos de hasta 100 personas: 4x Bose S1 Pro + Subwoofer F1, micrófonos inalámbricos, karaoke con pantalla de 32", luces LED RGB y Audio Expert incluido toda la fiesta. Tarifas desde $1,500 MXN (promo 5 hrs $2,000), sin anticipo.\n\n${campaign.cta}\n\nSaludos,\nAlberto Yépiz\nyepzhi.com/bose · @hidefparties`,
+      rationale: `Plantilla personalizada ($0, yzai offline). Señales: ${signals.join(", ") || "ICP Bose Hi-Def Parties"}`,
+      provider: "template-local"
+    };
+  }
+
   if (isLot) {
     return {
       subject: `Tu catálogo/tienda gratis con botón directo a WhatsApp para ${prospect.org_name}`,
@@ -491,9 +513,11 @@ async function discoverFromOSM(cityQuery, orgType = "school", limit = 15) {
   const [s, w, n, e] = bbox;
   const amenityFilter = orgType === "university"
     ? `["amenity"~"university|college"]`
-    : orgType === "company"
-      ? `["office"~"company|it|engineering|industrial"]`
-      : `["amenity"~"school|college|university"]`;
+    : orgType === "events"
+      ? `["amenity"~"events_venue|community_centre|conference_centre|nightclub"]`
+      : orgType === "company"
+        ? `["office"~"company|it|engineering|industrial"]`
+        : `["amenity"~"school|college|university"]`;
 
   const query = `[out:json][timeout:12];(node${amenityFilter}(${s},${w},${n},${e});way${amenityFilter}(${s},${w},${n},${e}););out center tags ${Math.min(limit * 2, 40)};`;
 
@@ -520,7 +544,7 @@ async function discoverFromOSM(cityQuery, orgType = "school", limit = 15) {
     seen.add(norm);
     items.push({
       org_name: name,
-      org_type: tags.amenity === "university" || tags.amenity === "college" ? "university" : (tags.office ? "company" : "school"),
+      org_type: orgType === "events" ? "events" : (tags.amenity === "university" || tags.amenity === "college" ? "university" : (tags.office ? "company" : "school")),
       city: tags["addr:city"] || cityQuery || "Hermosillo",
       website: tags.website || tags["contact:website"] || "",
       contact_email: tags.email || tags["contact:email"] || ""
