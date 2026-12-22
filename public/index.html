@@ -64,6 +64,11 @@
           <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1v-9.5z"/></svg>
           <span class="nav-label">Hoy</span>
         </button>
+        <button class="nav-tab" data-view="campaigns">
+          <span class="nav-indicator" aria-hidden="true"></span>
+          <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 10 10h-2a8 8 0 1 1-8-8V2zm0 4a6 6 0 1 0 6 6h-2a4 4 0 1 1-4-4V6zm0 4a2 2 0 1 0 2 2 2 2 0 0 0-2-2z"/></svg>
+          <span class="nav-label">Campañas</span>
+        </button>
         <button class="nav-tab" data-view="outbound">
           <span class="nav-indicator" aria-hidden="true"></span>
           <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
@@ -134,6 +139,26 @@
           <div class="card">
             <div class="card-head">
               <div>
+                <h3>Tus 4 Campañas Activas</h3>
+                <p class="muted small">Selecciona una campaña para buscar prospectos en OpenStreetMap, Instagram, Facebook o Web ($0).</p>
+              </div>
+            </div>
+            <div id="today-campaigns" class="card-grid"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h3>Búsquedas recientes y resultados</h3>
+                <p class="muted small">Historial en vivo de cada búsqueda ejecutada y los prospectos encontrados.</p>
+              </div>
+            </div>
+            <div id="today-searches" class="stack"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div>
                 <h3>Bitácora de ciclos (cada 15 min)</h3>
                 <p class="muted small" id="last-heartbeat-label">Último latido del motor local: pendiente</p>
               </div>
@@ -153,7 +178,6 @@
               <button class="subtab active" data-subtab="approvals">Por aprobar</button>
               <button class="subtab" data-subtab="approved">Aprobados / Enviados</button>
               <button class="subtab" data-subtab="replies">Respuestas</button>
-              <button class="subtab" data-subtab="campaigns">Campañas y Discover</button>
             </div>
           </div>
 
@@ -183,40 +207,81 @@
             </div>
             <div id="replies-list" class="stack"></div>
           </div>
+        </section>
 
-          <div id="outbound-campaigns" class="subview" hidden>
-            <div class="card">
-              <div class="card-head">
-                <div>
-                  <h3>Descubrir instituciones y empresas ($0 · OpenStreetMap)</h3>
-                  <p class="muted small">Sin API keys ni costo por créditos. Busca escuelas, universidades o empresas por ciudad.</p>
-                </div>
-              </div>
-              <form id="discover-form" class="inline-form">
-                <select name="campaign_id" id="discover-campaign"></select>
-                <select name="city">
-                  <option value="Hermosillo">Hermosillo, Son.</option>
-                  <option value="Obregon">Cd. Obregón, Son.</option>
-                  <option value="Nogales">Nogales, Son.</option>
-                  <option value="Tijuana">Tijuana, B.C.</option>
-                  <option value="Mexicali">Mexicali, B.C.</option>
-                  <option value="Monterrey">Monterrey, N.L.</option>
-                  <option value="Guadalajara">Guadalajara, Jal.</option>
-                  <option value="CDMX">CDMX</option>
-                  <option value="Chihuahua">Chihuahua, Chih.</option>
-                  <option value="Culiacan">Culiacán, Sin.</option>
-                </select>
-                <select name="org_type">
-                  <option value="school">Preparatorias / Escuelas</option>
-                  <option value="university">Universidades / Tecnológicos</option>
-                  <option value="company">Empresas / Industria</option>
-                  <option value="events">Salones de Eventos / Venues</option>
-                </select>
-                <button type="submit" class="btn-primary" id="btn-discover">Buscar prospectos ($0)</button>
-              </form>
-              <p id="discover-status" class="muted small" style="margin-top:10px;"></p>
+        <!-- VIEW: CAMPAIGNS (Top-level left sidebar destination) -->
+        <section id="view-campaigns" class="view" hidden>
+          <div class="view-header">
+            <div>
+              <p class="eyebrow">Ejecuta búsquedas y corridas con 1 clic ($0)</p>
+              <h2>Campañas y Búsqueda ($0)</h2>
             </div>
-            <div id="campaigns-list" class="card-grid"></div>
+          </div>
+
+          <div id="campaigns-list" class="card-grid" style="margin-bottom:18px;"></div>
+
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h3>Descubrir instituciones y empresas ($0 · OpenStreetMap + respaldo Web)</h3>
+                <p class="muted small">Sin API keys ni costo por créditos. Si Overpass está caído (HTTP 521), cambia automáticamente a respaldo Web.</p>
+              </div>
+            </div>
+            <form id="discover-form" class="inline-form">
+              <select name="campaign_id" id="discover-campaign"></select>
+              <select name="city">
+                <option value="Hermosillo">Hermosillo, Son.</option>
+                <option value="Obregon">Cd. Obregón, Son.</option>
+                <option value="Nogales">Nogales, Son.</option>
+                <option value="Tijuana">Tijuana, B.C.</option>
+                <option value="Mexicali">Mexicali, B.C.</option>
+                <option value="Monterrey">Monterrey, N.L.</option>
+                <option value="Guadalajara">Guadalajara, Jal.</option>
+                <option value="CDMX">CDMX</option>
+                <option value="Chihuahua">Chihuahua, Chih.</option>
+                <option value="Culiacan">Culiacán, Sin.</option>
+              </select>
+              <select name="org_type">
+                <option value="school">Preparatorias / Escuelas</option>
+                <option value="university">Universidades / Tecnológicos</option>
+                <option value="company">Empresas / Industria</option>
+                <option value="events">Salones de Eventos / Venues</option>
+              </select>
+              <button type="submit" class="btn-primary" id="btn-discover">Buscar prospectos ($0)</button>
+            </form>
+            <p id="discover-status" class="muted small" style="margin-top:10px;"></p>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h3>Buscar en Instagram, Facebook y Web ($0)</h3>
+                <p class="muted small">Encuentra negocios locales, salones de eventos, planners y lotes con perfil de IG/FB y WhatsApp (sin bots ni riesgo de ban).</p>
+              </div>
+            </div>
+            <form id="social-discover-form" class="inline-form">
+              <select name="campaign_id" id="social-discover-campaign"></select>
+              <select name="city">
+                <option value="Hermosillo">Hermosillo, Son.</option>
+                <option value="Obregon">Cd. Obregón, Son.</option>
+                <option value="Nogales">Nogales, Son.</option>
+                <option value="Tijuana">Tijuana, B.C.</option>
+                <option value="Mexicali">Mexicali, B.C.</option>
+                <option value="Monterrey">Monterrey, N.L.</option>
+                <option value="Guadalajara">Guadalajara, Jal.</option>
+                <option value="CDMX">CDMX</option>
+                <option value="Chihuahua">Chihuahua, Chih.</option>
+                <option value="Culiacan">Culiacán, Sin.</option>
+              </select>
+              <select name="network">
+                <option value="instagram">Instagram</option>
+                <option value="facebook">Facebook</option>
+                <option value="web">Web / WhatsApp</option>
+              </select>
+              <input name="keyword" id="social-keyword" type="text" placeholder="Ej. salon de eventos, wedding planner…" value="salon de eventos" required />
+              <button type="submit" class="btn-social" id="btn-social-discover">Buscar redes ($0)</button>
+            </form>
+            <p id="social-discover-status" class="muted small" style="margin-top:10px;"></p>
           </div>
         </section>
 
@@ -272,11 +337,15 @@
               <input name="website" type="url" placeholder="https://www.ejemplo.edu.mx" />
               <input name="contact_name" type="text" placeholder="Nombre del director / coordinador" />
               <input name="contact_role" type="text" placeholder="Puesto (ej. Director Académico)" />
-              <input name="contact_email" type="email" placeholder="correo@ejemplo.edu.mx" />
+              <input name="contact_email" type="email" placeholder="correo@ejemplo.edu.mx (opcional)" />
+              <input name="phone" type="text" placeholder="WhatsApp / Tel. (10 dígitos)" />
+              <input name="instagram_url" type="url" placeholder="https://instagram.com/..." />
+              <input name="facebook_url" type="url" placeholder="https://facebook.com/..." />
               <select name="org_type">
                 <option value="school">Escuela / Preparatoria</option>
                 <option value="university">Universidad / Tec</option>
                 <option value="company">Empresa / Industria</option>
+                <option value="events">Salón de Eventos / Venue</option>
               </select>
               <div class="form-actions">
                 <button type="submit" class="btn-primary">Guardar prospecto</button>

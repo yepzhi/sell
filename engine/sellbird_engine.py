@@ -147,13 +147,15 @@ def check_imap_replies(client: SellApiClient) -> int:
                         body = payload.decode(parsed.get_content_charset() or "utf-8", errors="replace")
 
                 if from_addr and body.strip():
-                    client.request("POST", "/replies", {
+                    resp = client.request("POST", "/replies", {
                         "from_email": from_addr,
                         "from_name": from_name,
                         "subject": subject,
                         "received_body": body.strip()[:2500],
+                        "only_known_prospects": True,
                     })
-                    processed += 1
+                    if not resp.get("ignored"):
+                        processed += 1
     except Exception as exc:
         print(f"  [imap] aviso: {exc}")
     return processed
@@ -189,6 +191,8 @@ def run_cycle(client: SellApiClient, dry_run: bool = False) -> None:
         for item in items[:max_per_cycle]:
             if item.get("status") != "approved":
                 continue  # double safety check
+            if item.get("channel") and item.get("channel") != "email":
+                continue  # social/WhatsApp DMs are sent via 1-click UI, never SMTP
             if dry_run:
                 print(f"  [dry-run] -> Would send approved email to {item['to_email']} ({item['subject']})")
                 continue

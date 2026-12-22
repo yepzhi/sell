@@ -319,6 +319,39 @@ input:focus, select:focus, textarea:focus {
 .tag.stemos { background: rgba(16, 185, 129, 0.2); color: #6ee7b7; border-color: rgba(16, 185, 129, 0.35); }
 .tag.lot { background: rgba(245, 158, 11, 0.22); color: #fcd34d; border-color: rgba(245, 158, 11, 0.38); }
 .tag.bose { background: rgba(168, 85, 247, 0.22); color: #d8b4fe; border-color: rgba(192, 132, 252, 0.38); }
+.tag.channel { background: rgba(56, 189, 248, 0.16); color: #7dd3fc; border-color: rgba(56, 189, 248, 0.32); text-transform: uppercase; letter-spacing: 0.04em; }
+.btn-whatsapp {
+  background: linear-gradient(135deg, #16a34a, #22c55e);
+  color: #fff; border: none; border-radius: 10px;
+  padding: 9px 14px; font-weight: 700; font-size: 0.84rem;
+  cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+  text-decoration: none; transition: filter 0.15s ease;
+}
+.btn-whatsapp:hover { filter: brightness(1.08); }
+.btn-social {
+  background: linear-gradient(135deg, #c026d3, #7c3aed);
+  color: #fff; border: none; border-radius: 10px;
+  padding: 9px 14px; font-weight: 700; font-size: 0.84rem;
+  cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+  text-decoration: none; transition: filter 0.15s ease;
+}
+.btn-social:hover { filter: brightness(1.08); }
+.search-run-row {
+  padding: 12px 14px; border-radius: 12px;
+  background: rgba(2, 6, 23, 0.45); border: 1px solid var(--border);
+  display: flex; flex-direction: column; gap: 8px;
+}
+.search-run-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; flex-wrap: wrap;
+}
+.preview-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.preview-pill {
+  font-size: 0.72rem; padding: 3px 8px; border-radius: 6px;
+  background: rgba(148, 163, 184, 0.12); color: var(--text-secondary);
+  border: 1px solid rgba(148, 163, 184, 0.18); text-decoration: none;
+}
+.preview-pill:hover { border-color: rgba(56, 189, 248, 0.4); color: #fff; }
 .tag.verified, .tag.interested { background: var(--ok-soft); color: var(--ok); border-color: rgba(52, 211, 153, 0.32); }
 .tag.guess { background: var(--warn-soft); color: var(--warn); border-color: rgba(251, 191, 36, 0.32); }
 .tag.invalid, .tag.opt_out { background: var(--danger-soft); color: var(--danger); border-color: rgba(248, 113, 113, 0.32); }

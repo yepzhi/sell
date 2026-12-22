@@ -90,6 +90,7 @@
   async function loadCurrentView() {
     try {
       if (state.view === "today") await loadToday();
+      else if (state.view === "campaigns") await loadCampaigns();
       else if (state.view === "outbound") {
         await loadCampaigns();
         if (state.subtab === "replies") await loadReplies();
@@ -142,6 +143,64 @@
         </div>
       `).join("");
     }
+
+    const campEl = $("#today-campaigns");
+    if (campEl) {
+      const camps = data.campaigns || [];
+      campEl.innerHTML = camps.map(c => {
+        const label = c.product === "stemos" ? "stemOS" : c.product === "lot" ? "LOT" : c.product === "bose" ? "Bose Hi-Def" : "JóvenesSTEM";
+        return `
+          <article class="item-card" data-campaign-jump="${esc(c.id)}" data-product="${esc(c.product)}">
+            <span class="tag ${esc(c.product)}">${label}</span>
+            <h4 class="item-title" style="margin-top:8px;">${esc(c.name)}</h4>
+            <p class="muted small">${esc(c.target_icp)}</p>
+            <div class="tag-row">
+              <span class="tag">Prospectos: ${c.prospects_count || 0}</span>
+              <span class="tag">Por aprobar: ${c.awaiting_count || 0}</span>
+              <span class="tag verified">Enviados: ${c.sent_count || 0}</span>
+            </div>
+            <div class="item-actions" style="margin-top:10px;">
+              <button type="button" class="btn-primary js-run-campaign" data-camp-id="${esc(c.id)}" data-product="${esc(c.product)}">▶ Correr campaña ahora</button>
+              <button type="button" class="btn-ghost js-jump-discover" data-camp-id="${esc(c.id)}" data-product="${esc(c.product)}">Buscar manual ($0)</button>
+            </div>
+          </article>
+        `;
+      }).join("");
+    }
+
+    const searchEl = $("#today-searches");
+    if (searchEl) {
+      const runs = data.recent_searches || [];
+      if (!runs.length) {
+        searchEl.innerHTML = `<p class="muted small">Aún no has ejecutado búsquedas. Usa <strong>Buscar leads ($0)</strong> en cualquiera de tus campañas de arriba para empezar en OpenStreetMap, Instagram o Facebook.</p>`;
+      } else {
+        searchEl.innerHTML = runs.map(r => {
+          const prev = Array.isArray(r.results_preview) ? r.results_preview : [];
+          const pills = prev.map(x => {
+            const href = x.url || x.website || "";
+            return href
+              ? `<a class="preview-pill" href="${esc(href)}" target="_blank" rel="noopener">${esc(x.org_name)}${x.phone ? ` · ${esc(x.phone)}` : ""} ↗</a>`
+              : `<span class="preview-pill">${esc(x.org_name)}${x.contact_email ? ` · ${esc(x.contact_email)}` : ""}</span>`;
+          }).join("");
+          return `
+            <div class="search-run-row">
+              <div class="search-run-head">
+                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                  <span class="tag channel">${esc(r.source)}</span>
+                  <strong style="font-size:0.88rem;">${esc(r.query)}</strong>
+                  <span class="muted small">· ${esc(r.city || "")}</span>
+                </div>
+                <div style="display:flex; align-items:center; gap:8px;">
+                  <span class="tag verified">${r.found_count} hallados · ${r.added_count} nuevos</span>
+                  <span class="muted small">${esc(r.ran_at)}</span>
+                </div>
+              </div>
+              ${pills ? `<div class="preview-pills">${pills}</div>` : ""}
+            </div>
+          `;
+        }).join("");
+      }
+    }
   }
 
   // 2. OUTBOUND — Approvals, Approved/Sent, Replies, Campaigns
@@ -158,32 +217,47 @@
     if (!awaiting.length) {
       appEl.innerHTML = `<div class="card"><p class="muted">No hay correos pendientes de aprobación. Ve a <strong>Personas</strong> y presiona <strong>Redactar correo (IA)</strong> sobre cualquier prospecto.</p></div>`;
     } else {
-      appEl.innerHTML = awaiting.map(item => `
-        <article class="item-card" data-outbox-id="${esc(item.id)}">
+      appEl.innerHTML = awaiting.map(item => {
+        const ch = item.channel || "email";
+        const chLabel = ch === "whatsapp" ? "WhatsApp" : ch === "instagram" ? "Instagram DM" : ch === "facebook" ? "Facebook DM" : "Email";
+        const digits = String(item.phone || "").replace(/\D/g, "");
+        const mxPhone = digits.length >= 10 ? `52${digits.slice(-10)}` : "";
+        const igUrl = item.instagram_url || "";
+        const fbUrl = item.facebook_url || "";
+        const socialUrl = igUrl || fbUrl;
+        return `
+        <article class="item-card" data-outbox-id="${esc(item.id)}" data-channel="${esc(ch)}" data-phone="${esc(mxPhone)}" data-social-url="${esc(socialUrl)}">
           <div class="item-top">
             <div>
               <h4 class="item-title">${esc(item.org_name || "Prospecto")} ${item.city ? `· ${esc(item.city)}` : ""}</h4>
               <div class="tag-row">
                 <span class="tag ${esc(item.product || "jovenesstem")}">${item.product === "stemos" ? "stemOS" : item.product === "lot" ? "LOT" : item.product === "bose" ? "Bose Hi-Def" : "JóvenesSTEM"}</span>
-                <span class="tag ${esc(item.email_status || "guess")}">Correo: ${esc(item.email_status || "guess")}</span>
+                <span class="tag channel">${chLabel}</span>
+                ${ch === "email" ? `<span class="tag ${esc(item.email_status || "guess")}">Correo: ${esc(item.email_status || "guess")}</span>` : ""}
                 <span class="tag">IA: ${esc(item.ai_provider || "yzai")}</span>
+                ${igUrl ? `<a class="tag" href="${esc(igUrl)}" target="_blank" rel="noopener">IG ↗</a>` : ""}
+                ${fbUrl ? `<a class="tag" href="${esc(fbUrl)}" target="_blank" rel="noopener">FB ↗</a>` : ""}
+                ${item.website ? `<a class="tag" href="${esc(item.website.startsWith("http") ? item.website : "https://" + item.website)}" target="_blank" rel="noopener">Web ↗</a>` : ""}
+                ${mxPhone ? `<span class="tag verified">WA: ${esc(digits.slice(-10))}</span>` : ""}
               </div>
             </div>
           </div>
           <div class="why-box"><strong>Por qué se eligió:</strong> ${esc(item.why_selected || item.ai_rationale || "Coincide con tu perfil ideal (ICP).")}</div>
           <div class="draft-editor">
-            <input class="ed-to" type="email" value="${esc(item.to_email)}" placeholder="correo@institucion.edu.mx" />
-            <input class="ed-subject" type="text" value="${esc(item.subject)}" placeholder="Asunto" />
-            <textarea class="ed-body" rows="7">${esc(item.body)}</textarea>
+            <input class="ed-to" type="${ch === "email" ? "email" : "text"}" value="${esc(item.to_email)}" placeholder="${ch === "email" ? "correo@institucion.edu.mx" : "Teléfono / IG / FB"}" />
+            <input class="ed-subject" type="text" value="${esc(item.subject)}" placeholder="Asunto" ${ch === "email" ? "" : "hidden"} />
+            <textarea class="ed-body" rows="${ch === "email" ? "7" : "4"}">${esc(item.body)}</textarea>
           </div>
           <div class="item-actions">
-            <button type="button" class="btn-primary js-approve">Aprobar para envío</button>
-            <button type="button" class="btn-ghost js-open-gmail">Abrir en Gmail</button>
-            <button type="button" class="btn-ghost js-mark-sent">Ya lo envié</button>
+            ${ch === "email" ? `<button type="button" class="btn-primary js-approve">Aprobar para envío</button><button type="button" class="btn-ghost js-open-gmail">Abrir en Gmail</button>` : ""}
+            ${mxPhone ? `<button type="button" class="btn-whatsapp js-open-whatsapp">📱 Abrir WhatsApp</button>` : ""}
+            ${socialUrl ? `<button type="button" class="btn-social js-copy-open-social">📋 Copiar DM y abrir ${igUrl ? "IG" : "FB"}</button>` : ""}
+            <button type="button" class="btn-ghost js-mark-sent">✓ Ya lo envié</button>
             <button type="button" class="btn-ghost danger-text js-reject">Rechazar</button>
           </div>
         </article>
-      `).join("");
+      `;
+      }).join("");
     }
 
     const otherEl = $("#approved-list");
@@ -245,8 +319,9 @@
   async function loadCampaigns() {
     const data = await api("/campaigns");
     state.campaigns = data.campaigns;
-    const opts = state.campaigns.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("");
+    const opts = state.campaigns.map(c => `<option value="${esc(c.id)}" data-product="${esc(c.product)}">${esc(c.name)}</option>`).join("");
     if ($("#discover-campaign")) $("#discover-campaign").innerHTML = opts;
+    if ($("#social-discover-campaign")) $("#social-discover-campaign").innerHTML = opts;
     if ($("#prospect-campaign")) $("#prospect-campaign").innerHTML = opts;
 
     const list = $("#campaigns-list");
@@ -260,6 +335,9 @@
             <span class="tag">Prospectos: ${c.prospects_count || 0}</span>
             <span class="tag">Por aprobar: ${c.awaiting_count || 0}</span>
             <span class="tag verified">Enviados: ${c.sent_count || 0}</span>
+          </div>
+          <div class="item-actions" style="margin-top:10px;">
+            <button type="button" class="btn-primary js-run-campaign" data-camp-id="${esc(c.id)}" data-product="${esc(c.product)}">▶ Correr campaña ahora</button>
           </div>
         </article>
       `).join("");
@@ -311,6 +389,9 @@
               <div class="tag-row">
                 <span class="tag">${esc(p.stage)}</span>
                 <span class="tag ${esc(p.email_status)}">${esc(p.contact_email || "Sin correo")} (${esc(p.email_status)})</span>
+                ${p.phone ? `<span class="tag verified">WA: ${esc(p.phone)}</span>` : ""}
+                ${p.instagram_url ? `<a class="tag" href="${esc(p.instagram_url)}" target="_blank" rel="noopener">IG ↗</a>` : ""}
+                ${p.facebook_url ? `<a class="tag" href="${esc(p.facebook_url)}" target="_blank" rel="noopener">FB ↗</a>` : ""}
                 ${p.website ? `<a class="tag" href="${esc(p.website.startsWith("http") ? p.website : "https://" + p.website)}" target="_blank" rel="noopener">Sitio web ↗</a>` : ""}
               </div>
             </div>
@@ -501,11 +582,54 @@
           limit: 12
         })
       });
-      $("#discover-status").textContent = `Listo: ${data.found} encontrados, ${data.added} nuevos agregados a Personas.`;
-      toast(`${data.added} prospectos nuevos agregados.`);
+      $("#discover-status").textContent = `Listo${data.fallback_used ? " (respaldo Web automático)" : ""}: ${data.found} encontrados, ${data.added} nuevos agregados a Personas.`;
+      toast(`${data.added} prospectos nuevos agregados${data.fallback_used ? " (respaldo Web)" : ""}.`);
       loadCampaigns();
     } catch (err) {
       $("#discover-status").textContent = err.message;
+      toast(err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  const DEFAULT_KEYWORDS = {
+    bose: "salon de eventos",
+    lot: "lote de autos",
+    jovenesstem: "preparatoria",
+    stemos: "universidad ingenieria"
+  };
+
+  $("#social-discover-campaign")?.addEventListener("change", (e) => {
+    const prod = e.target.selectedOptions?.[0]?.dataset?.product;
+    if (prod && DEFAULT_KEYWORDS[prod] && $("#social-keyword")) {
+      $("#social-keyword").value = DEFAULT_KEYWORDS[prod];
+    }
+  });
+
+  $("#social-discover-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const btn = $("#btn-social-discover");
+    btn.disabled = true;
+    const statusEl = $("#social-discover-status");
+    statusEl.textContent = `Buscando en ${fd.get("network").toUpperCase()} ($0)…`;
+    try {
+      const data = await api("/discover/social", {
+        method: "POST",
+        body: JSON.stringify({
+          campaign_id: fd.get("campaign_id"),
+          city: fd.get("city"),
+          network: fd.get("network"),
+          keyword: fd.get("keyword"),
+          limit: 10
+        })
+      });
+      statusEl.textContent = `Consulta "${data.query}" → ${data.found} hallados, ${data.added} nuevos agregados a Personas.`;
+      toast(`${data.added} prospectos nuevos desde ${fd.get("network").toUpperCase()}.`);
+      loadCampaigns();
+    } catch (err) {
+      statusEl.textContent = err.message;
       toast(err.message);
     } finally {
       btn.disabled = false;
@@ -575,8 +699,87 @@
     } catch (err) { toast(err.message); }
   });
 
-  // Delegated clicks for Approval Gate, People, Replies
+  // Delegated clicks for Approval Gate, People, Replies, Today Campaigns
   document.addEventListener("click", async (e) => {
+    const runBtn = e.target.closest(".js-run-campaign");
+    if (runBtn) {
+      const cid = runBtn.dataset.campId;
+      const prod = runBtn.dataset.product;
+      const origText = runBtn.textContent;
+      runBtn.disabled = true;
+      runBtn.textContent = "Corriendo…";
+      try {
+        toast("1/3 Buscando prospectos ($0)…");
+        let discRes = { found: 0, added: 0 };
+        if (prod === "bose") {
+          discRes = await api("/discover/social", {
+            method: "POST",
+            body: JSON.stringify({ campaign_id: cid, city: "Hermosillo", network: "instagram", keyword: "salon de eventos", limit: 6 })
+          }).catch(() => ({ found: 0, added: 0 }));
+          if (!discRes.found) {
+            discRes = await api("/discover", {
+              method: "POST",
+              body: JSON.stringify({ campaign_id: cid, city: "Hermosillo", org_type: "events", limit: 6 })
+            });
+          }
+        } else if (prod === "lot") {
+          discRes = await api("/discover/social", {
+            method: "POST",
+            body: JSON.stringify({ campaign_id: cid, city: "Hermosillo", network: "instagram", keyword: "lote de autos", limit: 6 })
+          }).catch(() => ({ found: 0, added: 0 }));
+          if (!discRes.found) {
+            discRes = await api("/discover", {
+              method: "POST",
+              body: JSON.stringify({ campaign_id: cid, city: "Hermosillo", org_type: "company", limit: 6 })
+            });
+          }
+        } else if (prod === "stemos") {
+          discRes = await api("/discover", {
+            method: "POST",
+            body: JSON.stringify({ campaign_id: cid, city: "Hermosillo", org_type: "university", limit: 6 })
+          });
+        } else {
+          discRes = await api("/discover", {
+            method: "POST",
+            body: JSON.stringify({ campaign_id: cid, city: "Hermosillo", org_type: "school", limit: 6 })
+          });
+        }
+
+        const list = await api(`/prospects?campaign_id=${encodeURIComponent(cid)}`);
+        const candidates = (list.prospects || []).filter(p => p.stage === "discovered" || p.stage === "profiled").slice(0, 3);
+        let drafted = 0;
+        for (const p of candidates) {
+          if (p.stage === "discovered" && p.website) {
+            toast(`2/3 Leyendo web de ${p.org_name}…`);
+            await api(`/prospects/${p.id}/profile`, { method: "POST" }).catch(() => {});
+          }
+          toast(`3/3 Redactando mensaje para ${p.org_name}…`);
+          await api(`/prospects/${p.id}/draft`, { method: "POST" });
+          drafted++;
+        }
+        toast(`Listo: ${discRes.found || 0} hallados (${discRes.added || 0} nuevos), ${drafted} borradores listos en Por aprobar.`);
+        await loadCurrentView();
+      } catch (err) {
+        toast(err.message);
+      } finally {
+        runBtn.disabled = false;
+        runBtn.textContent = origText;
+      }
+      return;
+    }
+
+    const jumpBtn = e.target.closest(".js-jump-discover");
+    if (jumpBtn) {
+      const cid = jumpBtn.dataset.campId;
+      const prod = jumpBtn.dataset.product;
+      switchView("campaigns");
+      await loadCampaigns();
+      if ($("#discover-campaign") && cid) $("#discover-campaign").value = cid;
+      if ($("#social-discover-campaign") && cid) $("#social-discover-campaign").value = cid;
+      if (prod && DEFAULT_KEYWORDS[prod] && $("#social-keyword")) $("#social-keyword").value = DEFAULT_KEYWORDS[prod];
+      return;
+    }
+
     const card = e.target.closest(".item-card");
     if (!card) return;
 
@@ -610,6 +813,16 @@
         );
       } else if (e.target.classList.contains("js-open-gmail-readonly")) {
         openGmailCompose(e.target.dataset.to, e.target.dataset.sub, e.target.dataset.body);
+      } else if (e.target.classList.contains("js-open-whatsapp")) {
+        const phone = card.dataset.phone || "";
+        const text = card.querySelector(".ed-body")?.value || "";
+        if (phone) window.open(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`, "_blank", "noopener");
+      } else if (e.target.classList.contains("js-copy-open-social")) {
+        const url = card.dataset.socialUrl || "";
+        const text = card.querySelector(".ed-body")?.value || "";
+        try { await navigator.clipboard.writeText(text); toast("Mensaje copiado. Pégalo en el DM y presiona 'Ya lo envié'."); }
+        catch { toast("Abriendo perfil — copia el mensaje manualmente."); }
+        if (url) window.open(url, "_blank", "noopener");
       } else if (e.target.classList.contains("js-mark-sent")) {
         try {
           await api(`/outbox/${oid}`, { method: "PATCH", body: JSON.stringify({ action: "mark_sent" }) });

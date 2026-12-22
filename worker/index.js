@@ -286,7 +286,8 @@ async function profileWebsite(rawUrl) {
 // ---------------------------------------------------------------------------
 // AI Writer (yzai 35B MoE $0 -> Gemini optional -> Deterministic template)
 // ---------------------------------------------------------------------------
-async function generateColdEmail({ prospect, campaign, settings, env }) {
+async function generateColdEmail({ prospect, campaign, settings, env, channel = "email" }) {
+  const isSocial = channel !== "email";
   const signals = (() => {
     try { return JSON.parse(prospect.signals_json || "[]"); } catch { return []; }
   })();
@@ -324,7 +325,9 @@ async function generateColdEmail({ prospect, campaign, settings, env }) {
     `Señales detectadas en su web: ${signals.length ? signals.join("; ") : "Institución educativa/técnica en zona prioritaria"}`,
     `Resumen del sitio: ${prospect.profile_summary || "N/A"}`,
     `Reglas estrictas:`,
-    `- Máximo 120 palabras en el cuerpo.`,
+    isSocial
+      ? `- Formato MENSAJE CORTO para ${channel === "whatsapp" ? "WhatsApp" : channel === "instagram" ? "DM de Instagram" : "Messenger de Facebook"}: máximo 3 líneas (máx. 55 palabras), natural, cero formalidad de correo.`
+      : `- Máximo 120 palabras en el cuerpo.`,
     `- Menciona 1 detalle real de la institución o señal detectada.`,
     `- Sin signos de exclamación excesivos ni palabras spam ("revolucionario", "oferta imperdible").`,
     `- Responde SOLO JSON válido con las llaves: {"subject": "...", "body": "...", "rationale": "..."}`
@@ -417,6 +420,23 @@ async function generateColdEmail({ prospect, campaign, settings, env }) {
   const signalLine = signals.length
     ? `Estuve revisando el sitio de ${prospect.org_name} y noté su enfoque en ${signals[0].toLowerCase()}.`
     : `Estuve revisando el perfil académico de ${prospect.org_name} en ${prospect.city || "México"}.`;
+
+  if (isSocial) {
+    const first = prospect.contact_name ? `Hola ${prospect.contact_name}` : `¡Hola equipo de ${prospect.org_name}!`;
+    const shortMsg = isBose
+      ? `${first} Soy Alberto Yépiz de Bose Hi-Def Parties (@hidefparties · yepzhi.com/bose). Rentamos audio profesional BOSE® en Hermosillo (desde $1,500, promo 5 hrs $2,000, sin anticipo y con Audio Expert). ¿Te late tenernos como proveedor aliado para tus eventos? Te mando videos reales en 1 min.`
+      : isLot
+        ? `${first} Soy Alberto, creador de LOT (yepzhi.com/lot). Es un catálogo/tienda local gratis sin comisiones con botón directo a tu WhatsApp y hasta 5 fotos HD. Si me pasas 2 anuncios te los subo hoy gratis para que pruebes tu enlace.`
+        : isStemos
+          ? `${first} Soy Alberto Yépiz de stemOS (stemos.org). Ayudamos a universidades e industria a elevar el inglés técnico STEM con Pre/Post-Test y métricas en vivo. ¿Te comparto una demo de 2 minutos?`
+          : `${first} Soy Alberto Yépiz de JóvenesSTEM (jovenesstem.com). Ofrecemos una plataforma STEM bilingüe 100% gratis para escuelas (234 módulos + tutor IA). ¿Te comparto un acceso rápido para que la conozcas?`;
+    return {
+      subject: `DM ${channel.toUpperCase()} — ${prospect.org_name}`,
+      body: shortMsg,
+      rationale: `Mensaje corto para ${channel} ($0). Señales: ${signals.join(", ") || "Perfil social / local"}`,
+      provider: "template-social"
+    };
+  }
 
   if (isBose) {
     return {
@@ -521,17 +541,33 @@ async function discoverFromOSM(cityQuery, orgType = "school", limit = 15) {
 
   const query = `[out:json][timeout:12];(node${amenityFilter}(${s},${w},${n},${e});way${amenityFilter}(${s},${w},${n},${e}););out center tags ${Math.min(limit * 2, 40)};`;
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 14000);
-  const res = await fetch("https://overpass-api.de/api/interpreter", {
-    method: "POST",
-    signal: controller.signal,
-    headers: { "Content-Type": "application/x-www-form-urlencoded", "User-Agent": "YepzhiSell/1.0" },
-    body: `data=${encodeURIComponent(query)}`
-  });
-  clearTimeout(timer);
-  if (!res.ok) throw new Error(`Overpass HTTP ${res.status}`);
-  const data = await res.json();
+  const mirrors = [
+    "https://overpass-api.de/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter",
+    "https://overpass.private.coffee/api/interpreter"
+  ];
+  let data = null;
+  let lastErr = null;
+  for (const endpoint of mirrors) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      const res = await fetch(endpoint, {
+        method: "POST",
+        signal: controller.signal,
+        headers: { "Content-Type": "application/x-www-form-urlencoded", "User-Agent": "YepzhiSell/1.0" },
+        body: `data=${encodeURIComponent(query)}`
+      });
+      if (!res.ok) throw new Error(`Overpass HTTP ${res.status}`);
+      data = await res.json();
+      break;
+    } catch (err) {
+      lastErr = err;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  if (!data) throw lastErr || new Error("Overpass unavailable");
 
   const seen = new Set();
   const items = [];
@@ -552,6 +588,129 @@ async function discoverFromOSM(cityQuery, orgType = "school", limit = 15) {
     if (items.length >= limit) break;
   }
   return items;
+}
+
+// ---------------------------------------------------------------------------
+// Social & Web Discovery via DuckDuckGo HTML ($0, no API key, no login)
+// ---------------------------------------------------------------------------
+function decodeHtmlEntities(str) {
+  return String(str || "")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&#x27;/g, "'")
+    .replace(/&nbsp;/g, " ");
+}
+
+function stripTags(str) {
+  return decodeHtmlEntities(String(str || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim());
+}
+
+function extractMxPhone(text) {
+  const m = String(text || "").match(/(?:\+?52\s*)?(?:\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4})/);
+  if (!m) return "";
+  const digits = m[0].replace(/\D/g, "");
+  return digits.length >= 10 ? digits.slice(-10) : "";
+}
+
+function extractFirstEmail(text) {
+  const m = String(text || "").match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
+  if (!m) return "";
+  const email = m[0].toLowerCase();
+  if (/sentry|example\.com|wixpress|noreply/.test(email)) return "";
+  return email;
+}
+
+function cleanSocialTitle(rawTitle, network) {
+  let t = stripTags(rawTitle);
+  t = t.replace(/\s*\(\s*@[a-zA-Z0-9._]+\s*\).*$/i, "");
+  t = t.replace(/\s*[•|·—-]\s*(Instagram|Facebook|Photos|Fotos|Videos|Reels).*$/i, "");
+  if (network === "instagram") {
+    t = t.replace(/\s*on Instagram.*$/i, "").replace(/\s*en Instagram.*$/i, "");
+  }
+  return t.trim().slice(0, 120);
+}
+
+async function discoverFromSocialWeb({ city = "Hermosillo", network = "instagram", keyword = "salon de eventos", limit = 10 }) {
+  const cleanCity = String(city || "Hermosillo").trim();
+  const cleanKw = String(keyword || "salon de eventos").trim();
+  const query = network === "instagram"
+    ? `site:instagram.com "${cleanKw}" "${cleanCity}"`
+    : network === "facebook"
+      ? `site:facebook.com "${cleanKw}" "${cleanCity}"`
+      : `"${cleanKw}" "${cleanCity}" whatsapp OR instagram OR facebook`;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
+  const res = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, {
+    method: "GET",
+    signal: controller.signal,
+    headers: {
+      "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+      "Accept-Language": "es-MX,es;q=0.9,en;q=0.8"
+    }
+  });
+  clearTimeout(timer);
+  if (!res.ok) throw new Error(`DuckDuckGo HTTP ${res.status}`);
+  const html = await res.text();
+
+  const items = [];
+  const seenUrls = new Set();
+  const anchorRe = /<a[^>]+class="[^"]*result__a[^"]*"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
+  let match;
+  while ((match = anchorRe.exec(html)) !== null && items.length < limit) {
+    let href = decodeHtmlEntities(match[1]);
+    if (href.includes("uddg=")) {
+      try {
+        const u = new URL(href.startsWith("http") ? href : `https:${href}`);
+        const inner = u.searchParams.get("uddg");
+        if (inner) href = decodeURIComponent(inner);
+      } catch {}
+    }
+    if (!href.startsWith("http")) continue;
+    const normUrl = href.split("?")[0].replace(/\/$/, "");
+    if (seenUrls.has(normUrl)) continue;
+    seenUrls.add(normUrl);
+
+    const isIg = /instagram\.com\//i.test(normUrl);
+    const isFb = /facebook\.com\//i.test(normUrl);
+    if (network === "instagram" && (!isIg || /\/(p|reel|reels|explore|tags)\//i.test(normUrl))) continue;
+    if (network === "facebook" && (!isFb || /\/(sharer|login|groups\/feed|watch)\b/i.test(normUrl))) continue;
+
+    const after = html.slice(match.index, match.index + 1400);
+    const snipMatch = after.match(/class="[^"]*result__snippet[^"]*"[^>]*>([\s\S]*?)<\/(?:a|div)>/i);
+    const snippet = snipMatch ? stripTags(snipMatch[1]) : "";
+    const title = cleanSocialTitle(match[2], network);
+    if (!title || title.length < 3) continue;
+
+    const phone = extractMxPhone(`${title} ${snippet}`);
+    const contact_email = extractFirstEmail(`${title} ${snippet}`);
+    const handleMatch = normUrl.match(/instagram\.com\/([a-zA-Z0-9._]+)/i);
+    const signals = [];
+    if (isIg && handleMatch) signals.push(`Instagram @${handleMatch[1]}`);
+    else if (isIg) signals.push("Perfil de Instagram");
+    if (isFb) signals.push("Página de Facebook");
+    if (phone) signals.push(`Tel/WA ${phone}`);
+    if (contact_email) signals.push(`Correo público`);
+    if (!signals.length) signals.push(`Hallado en web (${cleanKw})`);
+
+    items.push({
+      org_name: title,
+      org_type: /salon|jardin|evento|boda|wedding|fiesta|planner/i.test(cleanKw) ? "events" : (/preparatoria|escuela|colegio|cobach|cbtis/i.test(cleanKw) ? "school" : (/universidad|tec|instituto/i.test(cleanKw) ? "university" : "company")),
+      city: cleanCity,
+      website: isIg || isFb ? "" : normUrl,
+      instagram_url: isIg ? normUrl : "",
+      facebook_url: isFb ? normUrl : "",
+      phone,
+      contact_email,
+      email_status: contact_email ? "verified" : "guess",
+      signals,
+      profile_summary: snippet.slice(0, 260)
+    });
+  }
+  return { query, items };
 }
 
 // ---------------------------------------------------------------------------
@@ -646,23 +805,37 @@ export default {
         return json({ ok: false, error: "No autorizado. Inicia sesión con tu PIN." }, 401, request);
       }
 
-      // GET /api/today — Sellbird Today summary
+      // GET /api/today — Sellbird Today summary (+ campaigns & search history)
       if (stripped === "/api/today" && request.method === "GET") {
-        const [settings, pendingOutbox, pendingReplies, totalProspects, sentToday, totalMeetings, recentLogs] = await Promise.all([
+        const [settings, pendingOutbox, pendingReplies, totalProspects, sentToday, totalMeetings, recentLogs, campaignsRows, searchRunsRows] = await Promise.all([
           getSettingsMap(db),
           db.prepare("SELECT COUNT(*) AS c FROM outbox WHERE status = 'awaiting_approval'").first(),
           db.prepare("SELECT COUNT(*) AS c FROM replies WHERE status = 'needs_review'").first(),
           db.prepare("SELECT COUNT(*) AS c FROM prospects").first(),
           getTodaySentCount(db),
           db.prepare("SELECT COUNT(*) AS c FROM calendar_events WHERE event_type IN ('meeting','demo') AND status = 'scheduled'").first(),
-          db.prepare("SELECT * FROM cycle_logs ORDER BY id DESC LIMIT 12").all()
+          db.prepare("SELECT * FROM cycle_logs ORDER BY id DESC LIMIT 12").all(),
+          db.prepare(`
+            SELECT c.*,
+              (SELECT COUNT(*) FROM prospects p WHERE p.campaign_id = c.id) AS prospects_count,
+              (SELECT COUNT(*) FROM outbox o WHERE o.campaign_id = c.id AND o.status = 'awaiting_approval') AS awaiting_count,
+              (SELECT COUNT(*) FROM outbox o WHERE o.campaign_id = c.id AND o.status = 'sent') AS sent_count
+            FROM campaigns c ORDER BY c.created_at DESC
+          `).all(),
+          db.prepare("SELECT * FROM search_runs ORDER BY ran_at DESC LIMIT 10").all().catch(() => ({ results: [] }))
         ]);
 
         const awaiting = Number(pendingOutbox?.c || 0);
         const revReplies = Number(pendingReplies?.c || 0);
         const headline = awaiting > 0 || revReplies > 0
-          ? `Tienes ${awaiting} correos esperando tu OK y ${revReplies} respuestas por revisar. Nada se envía sin tu aprobación.`
+          ? `Tienes ${awaiting} mensajes esperando tu OK y ${revReplies} respuestas por revisar. Nada se envía sin tu aprobación.`
           : `Tu embudo está al día: ${totalProspects?.c || 0} prospectos registrados y ${sentToday} correos enviados hoy.`;
+
+        const recent_searches = (searchRunsRows.results || []).map(r => {
+          let results_preview = [];
+          try { results_preview = JSON.parse(r.results_preview_json || "[]"); } catch {}
+          return { ...r, results_preview };
+        });
 
         return json({
           ok: true,
@@ -679,7 +852,9 @@ export default {
             sent_today: sentToday,
             scheduled_meetings: Number(totalMeetings?.c || 0)
           },
-          recent_logs: recentLogs.results || []
+          recent_logs: recentLogs.results || [],
+          campaigns: campaignsRows.results || [],
+          recent_searches
         }, 200, request);
       }
 
@@ -735,8 +910,8 @@ export default {
         const email = String(b.contact_email || "").trim().toLowerCase();
         const emailStatus = email ? (b.email_status || "verified") : "guess";
         await db.prepare(`
-          INSERT INTO prospects (id, campaign_id, org_name, org_type, city, website, contact_name, contact_role, contact_email, email_status, why_selected, stage, source)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'discovered', 'manual')
+          INSERT INTO prospects (id, campaign_id, org_name, org_type, city, website, contact_name, contact_role, contact_email, email_status, phone, instagram_url, facebook_url, why_selected, stage, source)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'discovered', 'manual')
         `).bind(
           id,
           b.campaign_id || "camp-jovenesstem-mx",
@@ -748,6 +923,9 @@ export default {
           String(b.contact_role || "").trim(),
           email,
           emailStatus,
+          String(b.phone || "").trim(),
+          String(b.instagram_url || "").trim(),
+          String(b.facebook_url || "").trim(),
           String(b.why_selected || "Agregado manualmente").trim()
         ).run();
         return json({ ok: true, id }, 201, request);
@@ -762,7 +940,29 @@ export default {
           const campaignId = b.campaign_id || "camp-jovenesstem-mx";
           const limit = Math.min(Math.max(Number(b.limit || 10), 1), 25);
 
-          const found = await discoverFromOSM(city, orgType, limit);
+          const fallbackKeywords = {
+            school: "preparatoria colegio",
+            university: "universidad instituto tecnologico",
+            events: "salon de eventos",
+            company: "empresa industria"
+          };
+          let found = [];
+          let sourceUsed = "osm";
+          let fallbackUsed = false;
+          try {
+            found = await discoverFromOSM(city, orgType, limit);
+          } catch {
+            fallbackUsed = true;
+            sourceUsed = "web-fallback";
+            const webRes = await discoverFromSocialWeb({
+              city,
+              network: "web",
+              keyword: fallbackKeywords[orgType] || "empresa",
+              limit
+            });
+            found = webRes.items || [];
+          }
+
           let added = 0;
           for (const item of found) {
             const exists = await db.prepare(
@@ -771,24 +971,101 @@ export default {
             if (exists) continue;
             const id = uid("pros");
             const emailStatus = item.contact_email ? "verified" : "guess";
+            const hasReach = Boolean(item.contact_email || item.phone || item.instagram_url || item.facebook_url);
             await db.prepare(`
-              INSERT INTO prospects (id, campaign_id, org_name, org_type, city, website, contact_email, email_status, why_selected, stage, source)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'discovered', 'osm')
+              INSERT INTO prospects (id, campaign_id, org_name, org_type, city, website, contact_email, email_status, phone, instagram_url, facebook_url, signals_json, profile_summary, why_selected, stage, source)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             `).bind(
               id, campaignId, item.org_name, item.org_type, item.city,
-              item.website, item.contact_email, emailStatus,
-              `Descubierto en OpenStreetMap (${city}, tipo: ${item.org_type})`
+              item.website || "", item.contact_email || "", emailStatus,
+              item.phone || "", item.instagram_url || "", item.facebook_url || "",
+              JSON.stringify(item.signals || []),
+              item.profile_summary || "",
+              fallbackUsed
+                ? `Hallado vía respaldo Web (${city}, ${orgType}) porque Overpass no respondió`
+                : `Descubierto en OpenStreetMap (${city}, tipo: ${item.org_type})`,
+              hasReach ? "profiled" : "discovered",
+              sourceUsed
             ).run();
             added++;
           }
 
+          const preview = found.slice(0, 6).map(x => ({
+            org_name: x.org_name,
+            website: x.website || x.instagram_url || x.facebook_url || "",
+            phone: x.phone || "",
+            contact_email: x.contact_email || ""
+          }));
           await db.prepare(
-            "INSERT INTO cycle_logs (decision, summary, actions_count, ai_provider) VALUES ('prospect', ?, ?, 'osm-free')"
-          ).bind(`Discover en ${city} (${orgType}): ${found.length} hallados, ${added} nuevos agregados.`, added).run();
+            "INSERT INTO search_runs (id, campaign_id, source, query, city, found_count, added_count, results_preview_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+          ).bind(uid("srch"), campaignId, sourceUsed, orgType, city, found.length, added, JSON.stringify(preview)).run().catch(() => {});
 
-          return json({ ok: true, found: found.length, added }, 200, request);
+          await db.prepare(
+            "INSERT INTO cycle_logs (decision, summary, actions_count, ai_provider) VALUES ('prospect', ?, ?, ?)"
+          ).bind(
+            `Discover en ${city} (${orgType}${fallbackUsed ? " · respaldo web" : ""}): ${found.length} hallados, ${added} nuevos agregados.`,
+            added,
+            fallbackUsed ? "web-fallback" : "osm-free"
+          ).run();
+
+          return json({ ok: true, found: found.length, added, preview, fallback_used: fallbackUsed, source: sourceUsed }, 200, request);
         } catch (err) {
           return json({ ok: false, error: `Error en Discover (OSM): ${err.message}` }, 502, request);
+        }
+      }
+
+      // POST /api/discover/social — Free Instagram / Facebook / Web discovery via DuckDuckGo HTML
+      if (stripped === "/api/discover/social" && request.method === "POST") {
+        try {
+          const b = await request.json();
+          const city = String(b.city || "Hermosillo").trim();
+          const network = ["instagram", "facebook", "web"].includes(b.network) ? b.network : "instagram";
+          const keyword = String(b.keyword || "salon de eventos").trim();
+          const campaignId = b.campaign_id || "camp-bose-hmo";
+          const limit = Math.min(Math.max(Number(b.limit || 10), 1), 15);
+
+          const { query, items } = await discoverFromSocialWeb({ city, network, keyword, limit });
+          let added = 0;
+          for (const item of items) {
+            const exists = await db.prepare(
+              "SELECT id FROM prospects WHERE lower(org_name) = lower(?) AND lower(city) = lower(?)"
+            ).bind(item.org_name, item.city).first();
+            if (exists) continue;
+            const id = uid("pros");
+            const hasReach = Boolean(item.contact_email || item.phone || item.instagram_url || item.facebook_url);
+            await db.prepare(`
+              INSERT INTO prospects (id, campaign_id, org_name, org_type, city, website, contact_email, email_status, phone, instagram_url, facebook_url, signals_json, profile_summary, why_selected, stage, source)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            `).bind(
+              id, campaignId, item.org_name, item.org_type, item.city,
+              item.website, item.contact_email, item.email_status,
+              item.phone, item.instagram_url, item.facebook_url,
+              JSON.stringify(item.signals),
+              item.profile_summary,
+              `Hallado en ${network.toUpperCase()} ("${keyword}" en ${city}): ${item.signals.join(" · ")}`,
+              hasReach ? "profiled" : "discovered",
+              `social_${network}`
+            ).run();
+            added++;
+          }
+
+          const preview = items.slice(0, 6).map(x => ({
+            org_name: x.org_name,
+            url: x.instagram_url || x.facebook_url || x.website || "",
+            phone: x.phone || "",
+            contact_email: x.contact_email || ""
+          }));
+          await db.prepare(
+            "INSERT INTO search_runs (id, campaign_id, source, query, city, found_count, added_count, results_preview_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+          ).bind(uid("srch"), campaignId, network, query, city, items.length, added, JSON.stringify(preview)).run().catch(() => {});
+
+          await db.prepare(
+            "INSERT INTO cycle_logs (decision, summary, actions_count, ai_provider) VALUES ('prospect', ?, ?, ?)"
+          ).bind(`Búsqueda ${network.toUpperCase()} ("${keyword}", ${city}): ${items.length} hallados, ${added} nuevos.`, added, `social-${network}`).run();
+
+          return json({ ok: true, query, found: items.length, added, preview }, 200, request);
+        } catch (err) {
+          return json({ ok: false, error: `Error buscando en redes: ${err.message}` }, 502, request);
         }
       }
 
@@ -838,29 +1115,40 @@ export default {
 
         const campaign = await db.prepare("SELECT * FROM campaigns WHERE id = ?").bind(prospect.campaign_id).first();
         const settings = await getSettingsMap(db);
-        const draft = await generateColdEmail({ prospect, campaign, settings, env });
+        const channel = prospect.contact_email
+          ? "email"
+          : prospect.phone
+            ? "whatsapp"
+            : prospect.instagram_url
+              ? "instagram"
+              : prospect.facebook_url
+                ? "facebook"
+                : "email";
+        const draft = await generateColdEmail({ prospect, campaign, settings, env, channel });
+        const targetDest = prospect.contact_email || prospect.phone || prospect.instagram_url || prospect.facebook_url || "pendiente@verificar.mx";
 
         const oid = uid("mail");
         await db.prepare(`
-          INSERT INTO outbox (id, prospect_id, campaign_id, sequence_step, to_email, subject, body, ai_rationale, ai_provider, status)
-          VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, 'awaiting_approval')
+          INSERT INTO outbox (id, prospect_id, campaign_id, sequence_step, to_email, subject, body, ai_rationale, ai_provider, status, channel)
+          VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, 'awaiting_approval', ?)
         `).bind(
           oid,
           prospect.id,
           prospect.campaign_id,
-          prospect.contact_email || "pendiente@verificar.mx",
+          targetDest,
           draft.subject,
           draft.body,
           draft.rationale,
-          draft.provider
+          draft.provider,
+          channel
         ).run();
 
         await db.prepare("UPDATE prospects SET stage = 'drafted', updated_at = datetime('now') WHERE id = ?").bind(pid).run();
         await db.prepare(
           "INSERT INTO cycle_logs (decision, summary, actions_count, ai_provider) VALUES ('write_campaigns', ?, 1, ?)"
-        ).bind(`Borrador creado para ${prospect.org_name} (esperando tu OK).`, draft.provider).run();
+        ).bind(`Borrador ${channel.toUpperCase()} creado para ${prospect.org_name} (esperando tu OK).`, draft.provider).run();
 
-        return json({ ok: true, outbox_id: oid, draft }, 201, request);
+        return json({ ok: true, outbox_id: oid, channel, draft }, 201, request);
       }
 
       // PATCH/DELETE /api/prospects/:id
@@ -898,7 +1186,7 @@ export default {
       if (stripped === "/api/outbox" && request.method === "GET") {
         const status = url.searchParams.get("status");
         let sql = `
-          SELECT o.*, p.org_name, p.city, p.contact_name, p.contact_role, p.email_status, p.why_selected, p.opted_out, c.product, c.name AS campaign_name
+          SELECT o.*, p.org_name, p.city, p.contact_name, p.contact_role, p.email_status, p.why_selected, p.opted_out, p.phone, p.instagram_url, p.facebook_url, p.website, c.product, c.name AS campaign_name
           FROM outbox o
           LEFT JOIN prospects p ON p.id = o.prospect_id
           LEFT JOIN campaigns c ON c.id = o.campaign_id
@@ -990,6 +1278,12 @@ export default {
         const status = classification === "opt_out" ? "opt_out_honored" : (classification === "ooo" ? "archived" : "needs_review");
 
         const prospect = await db.prepare("SELECT id FROM prospects WHERE lower(contact_email) = ?").bind(fromEmail).first();
+        if (b.only_known_prospects === true && !prospect?.id) {
+          const outMatch = await db.prepare("SELECT id FROM outbox WHERE lower(to_email) = ? LIMIT 1").bind(fromEmail).first();
+          if (!outMatch?.id) {
+            return json({ ok: true, ignored: true, reason: "not_a_known_prospect" }, 200, request);
+          }
+        }
         const rid = uid("rep");
         await db.prepare(`
           INSERT INTO replies (id, prospect_id, from_email, from_name, subject, received_body, classification, draft_reply, status)
@@ -1123,7 +1417,7 @@ export default {
         const remainingCap = Math.max(0, dailyCap - sentToday);
 
         const [approvedOutbox, needsProfile, needsDraft, pendingReplies] = await Promise.all([
-          db.prepare("SELECT o.*, p.org_name, p.opted_out FROM outbox o JOIN prospects p ON p.id = o.prospect_id WHERE o.status = 'approved' AND p.opted_out = 0 ORDER BY o.approved_at ASC LIMIT 5").all(),
+          db.prepare("SELECT o.*, p.org_name, p.opted_out FROM outbox o JOIN prospects p ON p.id = o.prospect_id WHERE o.status = 'approved' AND p.opted_out = 0 AND (o.channel IS NULL OR o.channel = 'email') ORDER BY o.approved_at ASC LIMIT 5").all(),
           db.prepare("SELECT * FROM prospects WHERE stage = 'discovered' AND opted_out = 0 AND website != '' ORDER BY created_at ASC LIMIT 3").all(),
           db.prepare("SELECT * FROM prospects WHERE stage = 'profiled' AND opted_out = 0 ORDER BY updated_at ASC LIMIT 3").all(),
           db.prepare("SELECT COUNT(*) AS c FROM replies WHERE status = 'needs_review'").first()
