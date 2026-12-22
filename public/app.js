@@ -22,6 +22,30 @@
       .replace(/"/g, "&quot;");
   }
 
+  function vlog(msg, level = "info") {
+    const panel = $("#verbose-panel");
+    const logEl = $("#verbose-log");
+    if (!panel || !logEl) return;
+    panel.hidden = false;
+    const now = new Date();
+    const hh = String(now.getHours()).padStart(2, "0");
+    const mm = String(now.getMinutes()).padStart(2, "0");
+    const ss = String(now.getSeconds()).padStart(2, "0");
+    const line = document.createElement("div");
+    line.className = `vlog-line ${level}`;
+    line.innerHTML = `<span class="vlog-time">[${hh}:${mm}:${ss}]</span>${esc(msg)}`;
+    logEl.appendChild(line);
+    while (logEl.children.length > 120) logEl.removeChild(logEl.firstChild);
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  function logTrace(trace) {
+    if (!Array.isArray(trace)) return;
+    for (const item of trace) {
+      vlog(`${item.t ? `${item.t} ` : ""}${item.msg || item}`, item.level || "info");
+    }
+  }
+
   function toast(msg) {
     const el = $("#toast");
     el.textContent = msg;
@@ -39,6 +63,7 @@
       throw new Error("Sesión expirada");
     }
     const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
+    if (Array.isArray(data.trace) && data.trace.length) logTrace(data.trace);
     if (!res.ok || data.ok === false) {
       throw new Error(data.error || `Error HTTP ${res.status}`);
     }
@@ -497,6 +522,16 @@
   $$(".nav-tab").forEach(btn => btn.addEventListener("click", () => switchView(btn.dataset.view)));
   $$(".subtab").forEach(btn => btn.addEventListener("click", () => switchSubtab(btn.dataset.subtab)));
 
+  $("#btn-toggle-verbose")?.addEventListener("click", () => {
+    const panel = $("#verbose-panel");
+    if (!panel) return;
+    panel.hidden = !panel.hidden;
+    if (!panel.hidden && !$("#verbose-log")?.children.length) {
+      vlog("Consola Verbose activa. Presiona '▶ Correr campaña ahora' o cualquier búsqueda para ver cada paso en vivo.", "info");
+    }
+  });
+  $("#btn-clear-verbose")?.addEventListener("click", () => { if ($("#verbose-log")) $("#verbose-log").innerHTML = ""; });
+  $("#btn-close-verbose")?.addEventListener("click", () => { if ($("#verbose-panel")) $("#verbose-panel").hidden = true; });
   $("#btn-refresh").addEventListener("click", () => { loadCurrentView(); toast("Actualizado."); });
   $("#btn-logout").addEventListener("click", () => logout(true));
   $("#btn-open-settings").addEventListener("click", () => openSettings().catch(e => toast(e.message)));
@@ -509,26 +544,33 @@
     const orig = btn.textContent;
     btn.textContent = "Ejecutando ciclo…";
     try {
-      toast("1/3 Buscando escuelas en Hermosillo ($0 OpenStreetMap)…");
-      await api("/discover", {
+      vlog("═══ Ciclo rápido iniciado (JóvenesSTEM · Hermosillo) ═══", "info");
+      toast("1/3 Buscando escuelas en Hermosillo ($0)…");
+      const disc = await api("/discover", {
         method: "POST",
         body: JSON.stringify({ campaign_id: "camp-jovenesstem-mx", city: "Hermosillo", org_type: "school", limit: 6 })
       });
+      vlog(`Búsqueda lista: ${disc.found} hallados, ${disc.added} nuevos (${disc.source || "osm"})`, "ok");
       const list = await api("/prospects");
       const candidates = (list.prospects || []).filter(p => p.stage === "discovered" || p.stage === "profiled").slice(0, 3);
+      vlog(`Candidatos para redactar: ${candidates.length}`, "info");
       let drafted = 0;
       for (const p of candidates) {
         if (p.stage === "discovered" && p.website) {
           toast(`2/3 Leyendo web de ${p.org_name}…`);
-          await api(`/prospects/${p.id}/profile`, { method: "POST" }).catch(() => {});
+          vlog(`Perfilando web de ${p.org_name} (${p.website})…`, "info");
+          await api(`/prospects/${p.id}/profile`, { method: "POST" }).catch(err => vlog(`Aviso web: ${err.message}`, "warn"));
         }
         toast(`3/3 Redactando correo para ${p.org_name}…`);
+        vlog(`Redactando mensaje para ${p.org_name}…`, "info");
         await api(`/prospects/${p.id}/draft`, { method: "POST" });
         drafted++;
       }
+      vlog(`═══ Ciclo completo: ${drafted} borradores listos en Por aprobar ═══`, "ok");
       toast(`Ciclo completo: ${drafted} borradores listos para tu OK.`);
       await loadToday();
     } catch (err) {
+      vlog(`ERROR: ${err.message}`, "err");
       toast(err.message);
     } finally {
       btn.disabled = false;
@@ -571,7 +613,8 @@
     const fd = new FormData(e.target);
     const btn = $("#btn-discover");
     btn.disabled = true;
-    $("#discover-status").textContent = "Consultando OpenStreetMap ($0)…";
+    $("#discover-status").textContent = "Consultando Nominatim + Photon ($0)…";
+    vlog(`Buscando ${fd.get("org_type")} en ${fd.get("city")}…`, "info");
     try {
       const data = await api("/discover", {
         method: "POST",
@@ -582,10 +625,12 @@
           limit: 12
         })
       });
-      $("#discover-status").textContent = `Listo${data.fallback_used ? " (respaldo Web automático)" : ""}: ${data.found} encontrados, ${data.added} nuevos agregados a Personas.`;
-      toast(`${data.added} prospectos nuevos agregados${data.fallback_used ? " (respaldo Web)" : ""}.`);
+      $("#discover-status").textContent = `Listo (${data.source || "osm"}): ${data.found} encontrados, ${data.added} nuevos agregados a Personas.`;
+      vlog(`Resultados: ${data.found} hallados, ${data.added} nuevos guardados.`, "ok");
+      toast(`${data.added} prospectos nuevos agregados.`);
       loadCampaigns();
     } catch (err) {
+      vlog(`ERROR en Discover: ${err.message}`, "err");
       $("#discover-status").textContent = err.message;
       toast(err.message);
     } finally {
@@ -614,6 +659,7 @@
     btn.disabled = true;
     const statusEl = $("#social-discover-status");
     statusEl.textContent = `Buscando en ${fd.get("network").toUpperCase()} ($0)…`;
+    vlog(`Búsqueda social: ${fd.get("network").toUpperCase()} · "${fd.get("keyword")}" en ${fd.get("city")}…`, "info");
     try {
       const data = await api("/discover/social", {
         method: "POST",
@@ -625,10 +671,12 @@
           limit: 10
         })
       });
-      statusEl.textContent = `Consulta "${data.query}" → ${data.found} hallados, ${data.added} nuevos agregados a Personas.`;
+      statusEl.textContent = `Listo (${data.source || fd.get("network")}): ${data.found} hallados, ${data.added} nuevos agregados a Personas.`;
+      vlog(`Búsqueda social lista: ${data.found} hallados, ${data.added} nuevos.`, "ok");
       toast(`${data.added} prospectos nuevos desde ${fd.get("network").toUpperCase()}.`);
       loadCampaigns();
     } catch (err) {
+      vlog(`ERROR en búsqueda social: ${err.message}`, "err");
       statusEl.textContent = err.message;
       toast(err.message);
     } finally {
@@ -709,30 +757,19 @@
       runBtn.disabled = true;
       runBtn.textContent = "Corriendo…";
       try {
+        vlog(`═══ Corriendo campaña: ${prod.toUpperCase()} (${cid}) ═══`, "info");
         toast("1/3 Buscando prospectos ($0)…");
         let discRes = { found: 0, added: 0 };
         if (prod === "bose") {
           discRes = await api("/discover/social", {
             method: "POST",
             body: JSON.stringify({ campaign_id: cid, city: "Hermosillo", network: "instagram", keyword: "salon de eventos", limit: 6 })
-          }).catch(() => ({ found: 0, added: 0 }));
-          if (!discRes.found) {
-            discRes = await api("/discover", {
-              method: "POST",
-              body: JSON.stringify({ campaign_id: cid, city: "Hermosillo", org_type: "events", limit: 6 })
-            });
-          }
+          });
         } else if (prod === "lot") {
           discRes = await api("/discover/social", {
             method: "POST",
             body: JSON.stringify({ campaign_id: cid, city: "Hermosillo", network: "instagram", keyword: "lote de autos", limit: 6 })
-          }).catch(() => ({ found: 0, added: 0 }));
-          if (!discRes.found) {
-            discRes = await api("/discover", {
-              method: "POST",
-              body: JSON.stringify({ campaign_id: cid, city: "Hermosillo", org_type: "company", limit: 6 })
-            });
-          }
+          });
         } else if (prod === "stemos") {
           discRes = await api("/discover", {
             method: "POST",
@@ -747,19 +784,24 @@
 
         const list = await api(`/prospects?campaign_id=${encodeURIComponent(cid)}`);
         const candidates = (list.prospects || []).filter(p => p.stage === "discovered" || p.stage === "profiled").slice(0, 3);
+        vlog(`Seleccionados ${candidates.length} prospecto(s) para perfilar y redactar`, "info");
         let drafted = 0;
         for (const p of candidates) {
           if (p.stage === "discovered" && p.website) {
             toast(`2/3 Leyendo web de ${p.org_name}…`);
-            await api(`/prospects/${p.id}/profile`, { method: "POST" }).catch(() => {});
+            vlog(`Leyendo web de ${p.org_name}…`, "info");
+            await api(`/prospects/${p.id}/profile`, { method: "POST" }).catch(err => vlog(`Aviso web: ${err.message}`, "warn"));
           }
           toast(`3/3 Redactando mensaje para ${p.org_name}…`);
+          vlog(`Redactando borrador para ${p.org_name}…`, "info");
           await api(`/prospects/${p.id}/draft`, { method: "POST" });
           drafted++;
         }
+        vlog(`═══ Fin de corrida: ${discRes.found || 0} hallados (${discRes.added || 0} nuevos), ${drafted} borradores en Outbound → Por aprobar ═══`, "ok");
         toast(`Listo: ${discRes.found || 0} hallados (${discRes.added || 0} nuevos), ${drafted} borradores listos en Por aprobar.`);
         await loadCurrentView();
       } catch (err) {
+        vlog(`ERROR en campaña ${prod}: ${err.message}`, "err");
         toast(err.message);
       } finally {
         runBtn.disabled = false;

@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=1.2" />
+  <link rel="stylesheet" href="./styles.css?v=1.3" />
 </head>
 <body>
   <!-- Ambient Aurora Backdrop -->
@@ -31,7 +31,7 @@
       <p class="auth-desc">Ingresa tu PIN de administrador para abrir tu embudo y aprobar correos.</p>
       <form id="login-form" autocomplete="off">
         <label for="pin-input" class="field-label">PIN de acceso</label>
-        <input id="pin-input" type="password" inputmode="numeric" placeholder="••••" required autofocus />
+        <input id="pin-input" type="password" inputmode="numeric" autocomplete="current-password" placeholder="••••" required autofocus />
         <p id="auth-error" class="error-text" hidden></p>
         <button type="submit" class="btn-primary full-width">Entrar al panel</button>
       </form>
@@ -50,6 +50,7 @@
         </div>
       </div>
       <div class="topbar-actions">
+        <button id="btn-toggle-verbose" type="button" class="btn-ghost" title="Ver flujo paso a paso en vivo">Verbose</button>
         <button id="btn-refresh" type="button" class="btn-ghost" title="Actualizar datos">Actualizar</button>
         <button id="btn-open-settings" type="button" class="btn-ghost">Ajustes</button>
         <button id="btn-logout" type="button" class="btn-ghost danger-text">Salir</button>
@@ -99,6 +100,21 @@
 
       <!-- Main Content Views -->
       <main class="main-content">
+        <!-- Live Verbose Flow Console -->
+        <aside id="verbose-panel" class="verbose-panel" hidden>
+          <div class="verbose-head">
+            <div style="display:flex; align-items:center; gap:8px;">
+              <span class="verbose-dot" aria-hidden="true"></span>
+              <strong>Flujo en vivo · Verbose</strong>
+            </div>
+            <div style="display:flex; gap:6px;">
+              <button id="btn-clear-verbose" type="button" class="btn-ghost small-btn">Limpiar</button>
+              <button id="btn-close-verbose" type="button" class="btn-ghost small-btn">Ocultar</button>
+            </div>
+          </div>
+          <div id="verbose-log" class="verbose-log" aria-live="polite"></div>
+        </aside>
+
         <!-- VIEW 1: TODAY -->
         <section id="view-today" class="view active">
           <div class="view-header">
@@ -456,6 +472,6 @@
   </dialog>
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
-  <script src="./app.js?v=1.2" defer></script>
+  <script src="./app.js?v=1.3" defer></script>
 </body>
 </html>

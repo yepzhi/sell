@@ -643,7 +643,7 @@ async function discoverFromSocialWeb({ city = "Hermosillo", network = "instagram
       : `"${cleanKw}" "${cleanCity}" whatsapp OR instagram OR facebook`;
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 12000);
+  const timer = setTimeout(() => controller.abort(), 4500);
   const res = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, {
     method: "GET",
     signal: controller.signal,
@@ -711,6 +711,159 @@ async function discoverFromSocialWeb({ city = "Hermosillo", network = "instagram
     });
   }
   return { query, items };
+}
+
+// ---------------------------------------------------------------------------
+// Fast Reliable OSM Discovery: Nominatim + Photon ($0, works from Cloudflare)
+// ---------------------------------------------------------------------------
+function normalizeSocialUrl(val, network) {
+  const s = String(val || "").trim();
+  if (!s) return "";
+  if (/^https?:\/\//i.test(s)) return s;
+  const clean = s.replace(/^@/, "").replace(/^\/+/, "");
+  if (network === "instagram") return `https://www.instagram.com/${clean}`;
+  if (network === "facebook") return `https://www.facebook.com/${clean}`;
+  return "";
+}
+
+function makeTrace(startMs) {
+  const trace = [];
+  const push = (step, level = "info") => {
+    const dt = Date.now() - startMs;
+    trace.push({ t: `+${dt}ms`, level, msg: step });
+  };
+  return { trace, push };
+}
+
+async function discoverFromNominatim({ city, queries, orgType, limit = 10, push }) {
+  const items = [];
+  const seen = new Set();
+  for (const kw of queries) {
+    if (items.length >= limit) break;
+    const q = `${kw} ${city} Sonora Mexico`;
+    const t0 = Date.now();
+    push?.(`Consultando Nominatim OSM: "${q}"…`);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6000);
+    try {
+      const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&extratags=1&addressdetails=1&limit=${Math.min(limit * 2, 20)}&q=${encodeURIComponent(q)}`;
+      const res = await fetch(url, {
+        method: "GET",
+        signal: controller.signal,
+        headers: {
+          "User-Agent": "YepzhiSell/1.0 (https://yepzhi.com/sell; yepzhi@gmail.com)",
+          "Accept-Language": "es-MX,es;q=0.9"
+        }
+      });
+      if (!res.ok) {
+        push?.(`Nominatim devolvió HTTP ${res.status} en ${Date.now() - t0}ms`, "warn");
+        continue;
+      }
+      const rows = await res.json();
+      let addedHere = 0;
+      for (const r of Array.isArray(rows) ? rows : []) {
+        const name = String(r.name || (r.display_name || "").split(",")[0] || "").trim();
+        if (!name || name.length < 3) continue;
+        const norm = name.toLowerCase();
+        if (seen.has(norm)) continue;
+        seen.add(norm);
+        const ex = r.extratags || {};
+        const addr = r.address || {};
+        const website = String(ex.website || ex["contact:website"] || ex.url || "").trim();
+        const email = String(ex.email || ex["contact:email"] || "").trim().toLowerCase();
+        const phone = extractMxPhone(ex.phone || ex["contact:phone"] || ex["contact:whatsapp"] || "");
+        const ig = normalizeSocialUrl(ex["contact:instagram"] || ex.instagram || "", "instagram");
+        const fb = normalizeSocialUrl(ex["contact:facebook"] || ex.facebook || "", "facebook");
+        const signals = [];
+        if (addr.suburb || addr.neighbourhood) signals.push(`Col. ${addr.suburb || addr.neighbourhood}`);
+        if (ex.operator) signals.push(`Operador: ${ex.operator}`);
+        if (r.type && r.type !== "yes") signals.push(String(r.type).replace(/_/g, " "));
+        if (website) signals.push("Tiene sitio web");
+        if (phone) signals.push(`Tel/WA ${phone}`);
+        if (ig) signals.push("IG verificado");
+        if (fb) signals.push("FB verificado");
+        if (!signals.length) signals.push(`Ubicado en ${addr.city || city}`);
+
+        items.push({
+          org_name: name,
+          org_type: orgType,
+          city: addr.city || addr.town || city,
+          website,
+          contact_email: email,
+          email_status: email ? "verified" : "guess",
+          phone,
+          instagram_url: ig,
+          facebook_url: fb,
+          signals,
+          profile_summary: String(r.display_name || "").slice(0, 220)
+        });
+        addedHere++;
+        if (items.length >= limit) break;
+      }
+      push?.(`Nominatim OK (${Date.now() - t0}ms): ${addedHere} prospectos únicos`, "ok");
+    } catch (err) {
+      push?.(`Nominatim falló (${Date.now() - t0}ms): ${err.message}`, "warn");
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return items;
+}
+
+async function discoverFromPhoton({ city, query, orgType, limit = 10, push }) {
+  const q = `${query} ${city} Mexico`;
+  const t0 = Date.now();
+  push?.(`Consultando Photon OSM: "${q}"…`);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 6000);
+  try {
+    const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=${Math.min(limit * 2, 18)}`;
+    const res = await fetch(url, {
+      method: "GET",
+      signal: controller.signal,
+      headers: { "User-Agent": "YepzhiSell/1.0 (https://yepzhi.com/sell)" }
+    });
+    if (!res.ok) {
+      push?.(`Photon devolvió HTTP ${res.status} (${Date.now() - t0}ms)`, "warn");
+      return [];
+    }
+    const data = await res.json();
+    const seen = new Set();
+    const items = [];
+    for (const f of data?.features || []) {
+      const p = f.properties || {};
+      const name = String(p.name || "").trim();
+      if (!name || name.length < 3) continue;
+      const norm = name.toLowerCase();
+      if (seen.has(norm)) continue;
+      seen.add(norm);
+      const signals = [];
+      if (p.street) signals.push(p.street);
+      if (p.district) signals.push(p.district);
+      if (p.osm_value) signals.push(String(p.osm_value).replace(/_/g, " "));
+      items.push({
+        org_name: name,
+        org_type: orgType,
+        city: p.city || city,
+        website: "",
+        contact_email: "",
+        email_status: "guess",
+        phone: "",
+        instagram_url: "",
+        facebook_url: "",
+        signals: signals.length ? signals : [`Hallado en ${city}`],
+        profile_summary: [p.name, p.street, p.district, p.city, p.state].filter(Boolean).join(", ").slice(0, 220)
+      });
+      if (items.length >= limit) break;
+    }
+    push?.(`Photon OK (${Date.now() - t0}ms): ${items.length} prospectos`, "ok");
+    return items;
+  } catch (err) {
+    push?.(`Photon falló (${Date.now() - t0}ms): ${err.message}`, "warn");
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -931,8 +1084,10 @@ export default {
         return json({ ok: true, id }, 201, request);
       }
 
-      // POST /api/discover — Free OpenStreetMap Overpass discovery
+      // POST /api/discover — Fast reliable Nominatim + Photon discovery ($0, never blocked)
       if (stripped === "/api/discover" && request.method === "POST") {
+        const started = Date.now();
+        const { trace, push } = makeTrace(started);
         try {
           const b = await request.json();
           const city = String(b.city || "Hermosillo").trim();
@@ -940,35 +1095,37 @@ export default {
           const campaignId = b.campaign_id || "camp-jovenesstem-mx";
           const limit = Math.min(Math.max(Number(b.limit || 10), 1), 25);
 
-          const fallbackKeywords = {
-            school: "preparatoria colegio",
-            university: "universidad instituto tecnologico",
-            events: "salon de eventos",
-            company: "empresa industria"
+          const queryMap = {
+            school: ["preparatoria", "colegio"],
+            university: ["universidad", "instituto tecnologico"],
+            events: ["salon de eventos", "jardin de eventos"],
+            company: ["empresa", "parque industrial"]
           };
-          let found = [];
-          let sourceUsed = "osm";
-          let fallbackUsed = false;
-          try {
-            found = await discoverFromOSM(city, orgType, limit);
-          } catch {
-            fallbackUsed = true;
-            sourceUsed = "web-fallback";
-            const webRes = await discoverFromSocialWeb({
-              city,
-              network: "web",
-              keyword: fallbackKeywords[orgType] || "empresa",
-              limit
-            });
-            found = webRes.items || [];
+          const queries = queryMap[orgType] || ["escuela"];
+          push(`Iniciando descubrimiento en ${city} (${orgType}, límite ${limit})…`);
+
+          let found = await discoverFromNominatim({ city, queries, orgType, limit, push });
+          let sourceUsed = "nominatim";
+
+          if (found.length < limit) {
+            const extra = await discoverFromPhoton({ city, query: queries[0], orgType, limit: limit - found.length, push });
+            const seen = new Set(found.map(x => x.org_name.toLowerCase()));
+            for (const x of extra) {
+              if (!seen.has(x.org_name.toLowerCase())) {
+                found.push(x);
+                seen.add(x.org_name.toLowerCase());
+              }
+            }
+            if (extra.length) sourceUsed = found.length === extra.length ? "photon" : "nominatim+photon";
           }
 
           let added = 0;
+          let skipped = 0;
           for (const item of found) {
             const exists = await db.prepare(
               "SELECT id FROM prospects WHERE lower(org_name) = lower(?) AND lower(city) = lower(?)"
             ).bind(item.org_name, item.city).first();
-            if (exists) continue;
+            if (exists) { skipped++; continue; }
             const id = uid("pros");
             const emailStatus = item.contact_email ? "verified" : "guess";
             const hasReach = Boolean(item.contact_email || item.phone || item.instagram_url || item.facebook_url);
@@ -981,14 +1138,13 @@ export default {
               item.phone || "", item.instagram_url || "", item.facebook_url || "",
               JSON.stringify(item.signals || []),
               item.profile_summary || "",
-              fallbackUsed
-                ? `Hallado vía respaldo Web (${city}, ${orgType}) porque Overpass no respondió`
-                : `Descubierto en OpenStreetMap (${city}, tipo: ${item.org_type})`,
+              `Hallado vía ${sourceUsed.toUpperCase()} (${city}, ${orgType}): ${(item.signals || []).join(" · ")}`,
               hasReach ? "profiled" : "discovered",
               sourceUsed
             ).run();
             added++;
           }
+          push(`Guardado en D1: ${added} nuevos, ${skipped} duplicados omitidos (${Date.now() - started}ms total)`, "ok");
 
           const preview = found.slice(0, 6).map(x => ({
             org_name: x.org_name,
@@ -1002,20 +1158,19 @@ export default {
 
           await db.prepare(
             "INSERT INTO cycle_logs (decision, summary, actions_count, ai_provider) VALUES ('prospect', ?, ?, ?)"
-          ).bind(
-            `Discover en ${city} (${orgType}${fallbackUsed ? " · respaldo web" : ""}): ${found.length} hallados, ${added} nuevos agregados.`,
-            added,
-            fallbackUsed ? "web-fallback" : "osm-free"
-          ).run();
+          ).bind(`Discover en ${city} (${orgType} · ${sourceUsed}): ${found.length} hallados, ${added} nuevos.`, added, sourceUsed).run();
 
-          return json({ ok: true, found: found.length, added, preview, fallback_used: fallbackUsed, source: sourceUsed }, 200, request);
+          return json({ ok: true, found: found.length, added, preview, source: sourceUsed, trace }, 200, request);
         } catch (err) {
-          return json({ ok: false, error: `Error en Discover (OSM): ${err.message}` }, 502, request);
+          push(`Error fatal en /discover: ${err.message}`, "err");
+          return json({ ok: false, error: `Error en Discover: ${err.message}`, trace }, 502, request);
         }
       }
 
-      // POST /api/discover/social — Free Instagram / Facebook / Web discovery via DuckDuckGo HTML
+      // POST /api/discover/social — Try DuckDuckGo HTML (4.5s) then fast Nominatim+Photon fallback ($0)
       if (stripped === "/api/discover/social" && request.method === "POST") {
+        const started = Date.now();
+        const { trace, push } = makeTrace(started);
         try {
           const b = await request.json();
           const city = String(b.city || "Hermosillo").trim();
@@ -1024,13 +1179,59 @@ export default {
           const campaignId = b.campaign_id || "camp-bose-hmo";
           const limit = Math.min(Math.max(Number(b.limit || 10), 1), 15);
 
-          const { query, items } = await discoverFromSocialWeb({ city, network, keyword, limit });
+          let query = `${network}: "${keyword}" en ${city}`;
+          let items = [];
+          let sourceUsed = network;
+
+          push(`Probando búsqueda directa ${network.toUpperCase()} para "${keyword}" en ${city}…`);
+          try {
+            const ddg = await discoverFromSocialWeb({ city, network, keyword, limit });
+            query = ddg.query;
+            items = ddg.items || [];
+            push(`DuckDuckGo devolvió ${items.length} resultados`, items.length ? "ok" : "warn");
+          } catch (err) {
+            push(`DuckDuckGo bloqueó/expiró (${err.message}). Activando motor OSM (Nominatim + Photon)…`, "warn");
+          }
+
+          if (!items.length) {
+            const orgType = /salon|jardin|evento|boda|wedding|fiesta|planner/i.test(keyword)
+              ? "events"
+              : /preparatoria|escuela|colegio|cobach|cbtis/i.test(keyword)
+                ? "school"
+                : /universidad|tec|instituto/i.test(keyword)
+                  ? "university"
+                  : "company";
+            sourceUsed = `${network}+osm`;
+            items = await discoverFromNominatim({ city, queries: [keyword], orgType, limit, push });
+            if (items.length < limit) {
+              const extra = await discoverFromPhoton({ city, query: keyword, orgType, limit: limit - items.length, push });
+              const seen = new Set(items.map(x => x.org_name.toLowerCase()));
+              for (const x of extra) {
+                if (!seen.has(x.org_name.toLowerCase())) {
+                  items.push(x);
+                  seen.add(x.org_name.toLowerCase());
+                }
+              }
+            }
+            // Add direct IG/FB search link hints when a business lacks a mapped profile tag
+            for (const x of items) {
+              const qHint = encodeURIComponent(`${x.org_name} ${city}`);
+              if (network === "instagram" && !x.instagram_url) {
+                x.instagram_url = `https://www.instagram.com/explore/search/keyword/?q=${qHint}`;
+              } else if (network === "facebook" && !x.facebook_url) {
+                x.facebook_url = `https://www.facebook.com/search/top/?q=${qHint}`;
+              }
+            }
+            push(`Enlaces rápidos de búsqueda ${network.toUpperCase()} preparados para ${items.length} negocios`, "info");
+          }
+
           let added = 0;
+          let skipped = 0;
           for (const item of items) {
             const exists = await db.prepare(
               "SELECT id FROM prospects WHERE lower(org_name) = lower(?) AND lower(city) = lower(?)"
             ).bind(item.org_name, item.city).first();
-            if (exists) continue;
+            if (exists) { skipped++; continue; }
             const id = uid("pros");
             const hasReach = Boolean(item.contact_email || item.phone || item.instagram_url || item.facebook_url);
             await db.prepare(`
@@ -1038,16 +1239,17 @@ export default {
               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             `).bind(
               id, campaignId, item.org_name, item.org_type, item.city,
-              item.website, item.contact_email, item.email_status,
-              item.phone, item.instagram_url, item.facebook_url,
-              JSON.stringify(item.signals),
-              item.profile_summary,
-              `Hallado en ${network.toUpperCase()} ("${keyword}" en ${city}): ${item.signals.join(" · ")}`,
+              item.website || "", item.contact_email || "", item.email_status || "guess",
+              item.phone || "", item.instagram_url || "", item.facebook_url || "",
+              JSON.stringify(item.signals || []),
+              item.profile_summary || "",
+              `Hallado vía ${sourceUsed.toUpperCase()} ("${keyword}" en ${city}): ${(item.signals || []).join(" · ")}`,
               hasReach ? "profiled" : "discovered",
-              `social_${network}`
+              `social_${sourceUsed}`
             ).run();
             added++;
           }
+          push(`Guardado en D1: ${added} nuevos, ${skipped} duplicados (${Date.now() - started}ms total)`, "ok");
 
           const preview = items.slice(0, 6).map(x => ({
             org_name: x.org_name,
@@ -1057,15 +1259,16 @@ export default {
           }));
           await db.prepare(
             "INSERT INTO search_runs (id, campaign_id, source, query, city, found_count, added_count, results_preview_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
-          ).bind(uid("srch"), campaignId, network, query, city, items.length, added, JSON.stringify(preview)).run().catch(() => {});
+          ).bind(uid("srch"), campaignId, sourceUsed, query, city, items.length, added, JSON.stringify(preview)).run().catch(() => {});
 
           await db.prepare(
             "INSERT INTO cycle_logs (decision, summary, actions_count, ai_provider) VALUES ('prospect', ?, ?, ?)"
-          ).bind(`Búsqueda ${network.toUpperCase()} ("${keyword}", ${city}): ${items.length} hallados, ${added} nuevos.`, added, `social-${network}`).run();
+          ).bind(`Búsqueda ${sourceUsed.toUpperCase()} ("${keyword}", ${city}): ${items.length} hallados, ${added} nuevos.`, added, sourceUsed).run();
 
-          return json({ ok: true, query, found: items.length, added, preview }, 200, request);
+          return json({ ok: true, query, found: items.length, added, preview, source: sourceUsed, trace }, 200, request);
         } catch (err) {
-          return json({ ok: false, error: `Error buscando en redes: ${err.message}` }, 502, request);
+          push(`Error fatal en /discover/social: ${err.message}`, "err");
+          return json({ ok: false, error: `Error buscando en redes: ${err.message}`, trace }, 502, request);
         }
       }
 
@@ -1076,6 +1279,7 @@ export default {
         const prospect = await db.prepare("SELECT * FROM prospects WHERE id = ?").bind(pid).first();
         if (!prospect) return json({ ok: false, error: "Prospecto no encontrado." }, 404, request);
 
+        const tProf0 = Date.now();
         const result = await profileWebsite(prospect.website);
         const foundEmail = prospect.contact_email || (result.emails[0] || (result.domain ? `contacto@${result.domain}` : ""));
         const emailStatus = prospect.contact_email
@@ -1102,7 +1306,13 @@ export default {
           "INSERT INTO cycle_logs (decision, summary, actions_count, ai_provider) VALUES ('profile', ?, 1, 'http-free')"
         ).bind(`Perfilado ${prospect.org_name}: ${result.signals.length} señales, correo ${emailStatus}.`).run();
 
-        return json({ ok: true, profile: result, contact_email: foundEmail, email_status: emailStatus }, 200, request);
+        return json({
+          ok: true,
+          profile: result,
+          contact_email: foundEmail,
+          email_status: emailStatus,
+          trace: [{ t: `+${Date.now() - tProf0}ms`, level: result.ok ? "ok" : "warn", msg: `Web ${prospect.org_name}: ${result.signals.length} señales, email=${emailStatus}` }]
+        }, 200, request);
       }
 
       // POST /api/prospects/:id/draft — Generate personalized email (ALWAYS awaiting_approval)
@@ -1124,6 +1334,7 @@ export default {
               : prospect.facebook_url
                 ? "facebook"
                 : "email";
+        const tDraft0 = Date.now();
         const draft = await generateColdEmail({ prospect, campaign, settings, env, channel });
         const targetDest = prospect.contact_email || prospect.phone || prospect.instagram_url || prospect.facebook_url || "pendiente@verificar.mx";
 
@@ -1148,7 +1359,13 @@ export default {
           "INSERT INTO cycle_logs (decision, summary, actions_count, ai_provider) VALUES ('write_campaigns', ?, 1, ?)"
         ).bind(`Borrador ${channel.toUpperCase()} creado para ${prospect.org_name} (esperando tu OK).`, draft.provider).run();
 
-        return json({ ok: true, outbox_id: oid, channel, draft }, 201, request);
+        return json({
+          ok: true,
+          outbox_id: oid,
+          channel,
+          draft,
+          trace: [{ t: `+${Date.now() - tDraft0}ms`, level: "ok", msg: `Borrador ${channel.toUpperCase()} listo (${draft.provider}) para ${prospect.org_name}` }]
+        }, 201, request);
       }
 
       // PATCH/DELETE /api/prospects/:id
